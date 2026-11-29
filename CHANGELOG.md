@@ -1,5 +1,10 @@
 # Oxo Synth2 release notes
 
+## 1.1.10 (19) — 2026-11-29
+- Windows: Cubase with HiDPI on: the editor no longer grows each time it opens
+- Windows: the editor follows the Windows display scaling (sharp at 125 %, 150 %, etc.)
+- Mac/Win/Linux: each instance keeps its own editor size in the project (Live: the last resize no longer applies to every instance); a new instance starts at the last size picked
+
 ## 1.1.9 (18) — 2026-11-27
 - Win/Linux: a click on a knob shows its value in the LCD
 - Mac/iPad: sharper drawing (less blurry) at every zoom level
