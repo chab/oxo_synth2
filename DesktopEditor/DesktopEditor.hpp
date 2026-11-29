@@ -1,6 +1,7 @@
 #pragma once
 
 #include "public.sdk/source/common/pluginview.h"
+#include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
 #include "EditorCore/OxoSynth2Bridge.h"
 #include <cstdint>
 #include <string>
@@ -41,10 +42,16 @@ namespace lx { class MenuTracker; } // LinuxX11.hpp
 //   Windows_Build/Source/DesktopEditor.cpp  its Win32 window
 //   Linux_Build/Source/LinuxEditor.cpp      its X11 window
 // Each platform file defines the "platform" members below.
-class DesktopEditor final : public Steinberg::CPluginView {
+class DesktopEditor final : public Steinberg::CPluginView, public Steinberg::IPlugViewContentScaleSupport {
 public:
     explicit DesktopEditor(OxoSynth2Controller* controller);
     ~DesktopEditor() override;
+    // HiDPI (Windows): the host's display scale, so it does not scale the
+    // window itself. Without it, Cubase with HiDPI on multiplied the editor
+    // by the display scale on every open.
+    Steinberg::tresult PLUGIN_API setContentScaleFactor(ScaleFactor factor) override;
+    Steinberg::tresult PLUGIN_API queryInterface(const Steinberg::TUID iid, void** obj) override;
+    REFCOUNT_METHODS(CPluginView)
     Steinberg::tresult PLUGIN_API isPlatformTypeSupported(Steinberg::FIDString type) override;
     Steinberg::tresult PLUGIN_API canResize() override { return Steinberg::kResultTrue; }
     Steinberg::tresult PLUGIN_API checkSizeConstraint(Steinberg::ViewRect* r) override;
@@ -195,7 +202,7 @@ private:
     void learnSelect(int id);
     int learnHit(float x, float y) const; // hotspot under a point, -1 = none
     void drawLearn(Gdiplus::Graphics& g);
-    void requestWidth(int width);
+    void requestWidth(int zoomWidth);
     void tick();
     int value(int id) const;
     std::wstring formatted(int id) const;
@@ -308,10 +315,27 @@ private:
     POINT resizeStartScreen_{};
     int resizeStartWidth_ = 0;
     int requestedZoomWidth_ = -1; // an editor-initiated resize (menu): saved at once
+    int requestedZoom_ = 0;       // its zoom (hosts may round its width by a pixel)
+    // Sizes: a zoom is the width at 100% display scale (770 = 100%, what the
+    // size menu shows); the window is it times the host's content scale
+    // factor, in device pixels. Each instance keeps its own zoom in the
+    // session (hooks editorZoom); the user's last one (settings.json) is only
+    // where a new instance starts. Both follow the user's resizes (menu,
+    // grip, the host's frame), never a size the host imposes.
+    float scale_ = 1.f;
+    int zoomWidth_ = 0;           // this instance's zoom
+    int scaleResizeWidth_ = -1;   // a resize for a new scale factor: not a zoom, not saved
+    int deviceWidth(int zoomWidth) const;
+    int zoomWidthOf(int deviceWidth) const;
+    static Steinberg::ViewRect sizedRect(int deviceWidth);
+    void saveZoomWidth(int zoomWidth); // a user resize: this instance's zoom + the user's last one
+    void pinSessionZoom() const;       // zoomWidth_ into the session
     // Host resizes (its window frame dragged, e.g. FL Studio) count only once
     // the editor has settled (attach + kSizeSettleMs: the opening onSize
-    // calls are the host's own default, not the user's) and are saved once
-    // they stop (kSizeSaveDelayMs, or on close).
+    // calls are the host's own default, not the user's), only when the width
+    // changes (Cubase repeats onSize at the same size while the mouse moves
+    // over its window) and are saved once they stop (kSizeSaveDelayMs, or on
+    // close).
     uint64_t sizeSettledAt_ = 0;
     int pendingSizeSave_ = -1;
     uint64_t pendingSizeSaveAt_ = 0;

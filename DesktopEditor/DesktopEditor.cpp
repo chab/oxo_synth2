@@ -258,11 +258,19 @@ std::vector<themes::Named> DesktopEditor::themeFiles() { return sharedThemes().f
 
 DesktopEditor::DesktopEditor(OxoSynth2Controller* controller)
     : CPluginView(nullptr), controller_(controller) {
-    // Prefer last accepted user zoom in the active standard/portable data folder.
-    // Keep the original 700px (~91%) first-run default for compatibility.
-    const int savedWidth=winzoom::LoadWidth(storage::Root(),700,kMinWidth,kMaxWidth);
-    rect=ViewRect(0,0,savedWidth,int(std::lround(savedWidth*560.0/770.0)));
     if(controller_) hooks_=controller_->MakeHooks();
+    // Like the palette below: the session's size, else the last one the user
+    // picked, pinned to the session.
+    const int32_t session=hooks_.editorZoom ? hooks_.editorZoom(hooks_.ctx) : 0;
+    if(session>0) {
+        zoomWidth_=std::clamp(int(std::lround(double(kDesignWidth)*session/OXO_EDITOR_ZOOM_100)),kMinWidth,kMaxWidth);
+    } else {
+        // Prefer last accepted user zoom in the active standard/portable data folder.
+        // Keep the original 700px (~91%) first-run default for compatibility.
+        zoomWidth_=winzoom::LoadWidth(storage::Root(),700,kMinWidth,kMaxWidth);
+        pinSessionZoom();
+    }
+    rect=sizedRect(deviceWidth(zoomWidth_));
     if(startGraphics()) textCache_=std::make_unique<TextCache>();
     constructLayout();
     buildLearnRects();
@@ -280,35 +288,85 @@ DesktopEditor::~DesktopEditor() {
     textCache_.reset(); // before GDI+ goes
     endGraphics();
 }
+tresult PLUGIN_API DesktopEditor::queryInterface(const TUID iid,void** obj) {
+#if defined(_WIN32)
+    QUERY_INTERFACE(iid,obj,IPlugViewContentScaleSupport::iid,IPlugViewContentScaleSupport)
+#endif
+    return CPluginView::queryInterface(iid,obj);
+}
+int DesktopEditor::deviceWidth(int zoomWidth) const {
+    return int(std::lround(float(zoomWidth)*scale_));
+}
+int DesktopEditor::zoomWidthOf(int deviceWidth) const {
+    return std::clamp(int(std::lround(float(deviceWidth)/scale_)),kMinWidth,kMaxWidth);
+}
+ViewRect DesktopEditor::sizedRect(int deviceWidth) {
+    return ViewRect(0,0,deviceWidth,int(std::lround(deviceWidth*560.0/770.0)));
+}
+void DesktopEditor::saveZoomWidth(int zoomWidth) {
+    zoomWidth_=zoomWidth;
+    winzoom::SaveWidth(storage::Root(),zoomWidth,kMinWidth,kMaxWidth);
+    pinSessionZoom();
+}
+void DesktopEditor::pinSessionZoom() const {
+    if(hooks_.setEditorZoom)
+        hooks_.setEditorZoom(hooks_.ctx,int32_t(std::lround(double(zoomWidth_)*OXO_EDITOR_ZOOM_100/kDesignWidth)));
+}
+tresult PLUGIN_API DesktopEditor::setContentScaleFactor(ScaleFactor factor) {
+    if(!(factor>0.f)) return kInvalidArgument;
+    if(std::fabs(factor-scale_)<0.001f) return kResultTrue;
+    // Open (a move to a monitor of another scale): keep this window's own
+    // zoom, which may differ from the saved one (another instance's, or the
+    // host's restored size).
+    const int zoom=window_ ? zoomWidthOf(rect.getWidth()) : zoomWidth_;
+    scale_=factor;
+    ViewRect r=sizedRect(deviceWidth(zoom));
+    if(window_ && plugFrame) {
+        // the host's own adjustments that follow are not the user's (Cubase
+        // trims a few pixels): settle again
+        sizeSettledAt_=GetTickCount64()+kSizeSettleMs;
+        scaleResizeWidth_=r.getWidth();
+        if(plugFrame->resizeView(this,&r)!=kResultOk) scaleResizeWidth_=-1;
+    } else {
+        rect=r; // not open yet: the host reads it with getSize
+    }
+    return kResultTrue;
+}
 tresult PLUGIN_API DesktopEditor::checkSizeConstraint(ViewRect* r) {
     if(!r) return kInvalidArgument;
-    int width=std::clamp(int(r->getWidth()),kMinWidth,kMaxWidth);
+    int width=std::clamp(int(r->getWidth()),deviceWidth(kMinWidth),deviceWidth(kMaxWidth));
     r->right=r->left+width;
     r->bottom=r->top+int(std::lround(width*560.0/770.0));
     return kResultTrue;
 }
 tresult PLUGIN_API DesktopEditor::onSize(ViewRect* r) {
     if(!r) return kInvalidArgument;
+    const bool changed=r->getWidth()!=rect.getWidth();
     rect=*r;
     layoutChild();
     // A zoom requested in this editor is stored at once. Some hosts send an
     // initial onSize at their own default: host resizes count only once the
     // editor has settled (the user dragging the host's frame), saved when
-    // they stop.
-    if(!resizeDragging_ && requestedZoomWidth_==rect.getWidth()) {
+    // they stop, and only when the width changes (Cubase repeats onSize at
+    // the same size while the mouse moves over its window). A resize for a
+    // new scale factor keeps the zoom: nothing to save. Hosts may round our
+    // requested widths by a pixel (Cubase: 723 -> 722 at 125%).
+    if(scaleResizeWidth_>=0 && std::abs(scaleResizeWidth_-rect.getWidth())<=1) {
+        scaleResizeWidth_=-1;
+    } else if(!resizeDragging_ && requestedZoomWidth_>=0 && std::abs(requestedZoomWidth_-rect.getWidth())<=1) {
         requestedZoomWidth_=-1;
         pendingSizeSave_=-1;
-        winzoom::SaveWidth(storage::Root(),rect.getWidth(),kMinWidth,kMaxWidth);
-    } else if(!resizeDragging_ && window_ && GetTickCount64()>=sizeSettledAt_) {
+        saveZoomWidth(requestedZoom_);
+    } else if(changed && !resizeDragging_ && window_ && GetTickCount64()>=sizeSettledAt_) {
         // the host's frame resized us: remember it once the drag stops
-        pendingSizeSave_=rect.getWidth();
+        pendingSizeSave_=zoomWidthOf(rect.getWidth());
         pendingSizeSaveAt_=GetTickCount64()+kSizeSaveDelayMs;
     }
     return kResultTrue;
 }
 void DesktopEditor::savePendingSize(bool now) {
     if(pendingSizeSave_<0 || (!now && GetTickCount64()<pendingSizeSaveAt_)) return;
-    winzoom::SaveWidth(storage::Root(),pendingSizeSave_,kMinWidth,kMaxWidth);
+    saveZoomWidth(pendingSizeSave_);
     pendingSizeSave_=-1;
 }
 void DesktopEditor::attachedToParent() {
@@ -2068,7 +2126,7 @@ void DesktopEditor::mouseMove(float x, float y) {
     if(press_.active) {dragMove(x,y);return;}
     if(resizeDragging_) {
         POINT current{};GetCursorPos(&current);
-        requestWidth(resizeStartWidth_+(current.x-resizeStartScreen_.x));
+        requestWidth(int(std::lround(float(resizeStartWidth_+(current.x-resizeStartScreen_.x))/scale_)));
         return;
     }
     if(dragId_<0)return;
@@ -2090,7 +2148,7 @@ void DesktopEditor::mouseUp() {
         requestedZoomWidth_=-1;
         pendingSizeSave_=-1;
         // Save just once on mouse-up rather than writing on every drag frame.
-        winzoom::SaveWidth(storage::Root(),rect.getWidth(),kMinWidth,kMaxWidth);
+        saveZoomWidth(zoomWidthOf(rect.getWidth()));
         if(GetCapture()==window_)ReleaseCapture();
         return;
     }
@@ -2244,7 +2302,7 @@ void DesktopEditor::showFileDialog(bool save) {
 static constexpr int kSizeLevels[]={75,100,125,150,200,250,300};
 constexpr int kSizeCommand=120,kSizeCount=int(sizeof(kSizeLevels)/sizeof(kSizeLevels[0]));
 void DesktopEditor::appendSizes(HMENU menu,const wchar_t* suffix) const {
-    const int current=int(std::lround(100.f*float(rect.getWidth())/kDesignWidth));
+    const int current=int(std::lround(100.f*float(rect.getWidth())/(kDesignWidth*scale_)));
     for(int i=0;i<kSizeCount;i++)
         AppendMenuW(menu,MF_STRING|(current==kSizeLevels[i] ? MF_CHECKED : 0),UINT_PTR(kSizeCommand+i),
                     (std::to_wstring(kSizeLevels[i])+L"%"+suffix).c_str());
@@ -2262,10 +2320,10 @@ void DesktopEditor::showThemeMenu(int x,int y) {
     appendThemes(m,picks);
     popupMenu(m,x,y,[this,picks](int choice) {if(!pickTheme(choice,picks)) pickSize(choice);});
 }
-void DesktopEditor::requestWidth(int width) {
+void DesktopEditor::requestWidth(int zoomWidth) {
     if(!plugFrame)return;
-    width=std::clamp(width,kMinWidth,kMaxWidth);
-    ViewRect r(0,0,width,0);
+    requestedZoom_=std::clamp(zoomWidth,kMinWidth,kMaxWidth);
+    ViewRect r=sizedRect(deviceWidth(requestedZoom_));
     checkSizeConstraint(&r);
     requestedZoomWidth_=r.getWidth();
     if(plugFrame->resizeView(this,&r)!=kResultOk)

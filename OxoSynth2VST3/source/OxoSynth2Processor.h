@@ -73,6 +73,8 @@ private:
     std::string color_ = "default";
     s2::LibraryProgram program_; // the LCD's library program, kept in the state chunk (nameMutex_)
     std::string theme_;          // the editor's palette of this instance, ditto
+    uint32_t editorZoom_ = 0;    // the editor's size of this instance, ditto ("OxoEditorZoom")
+    std::string otherSession_;   // a later version's session lines, written back as read
 };
 
 } // namespace oxo

@@ -176,10 +176,22 @@ by CMake (major*65536 + minor*256 + patch, 65536 = 1.0); the iPad plist
   `WindowsTrash.cpp` (Recycle Bin; false where Windows cannot recycle),
   `WindowsStorage.hpp` / `StorageSelection.hpp` (folders, portable mode),
   `WindowsPresetIndex.hpp` (bank index cache, rescanned in the background
-  on every editor / browser open), zoom (settings.json
-  `windowsEditorWidth`: menu sizes / the panel's corner grip saved at once,
-  the HOST's frame resizes only after the editor's first second (hosts
-  send their own default on open) and once they stop, 400 ms or on close),
+  on every editor / browser open), zoom (= the width at 100% display
+  scale, 770 = 100%; EDITOR SIZE below: per instance in the session,
+  settings.json `windowsEditorWidth` = where a new instance starts; user
+  resizes = menu sizes / the panel's corner grip, saved at once, and the
+  HOST's frame resizes, only after the editor's first second (hosts send
+  their own default on open), only when the width changes, and once they
+  stop, 400 ms or on close), HiDPI (`IPlugViewContentScaleSupport`, Windows only: window =
+  zoom x the host's factor; a new factor keeps the open window's own zoom,
+  saves nothing, settles again). CUBASE (15, HiDPI on, measured with a
+  logging build): without the interface it scaled the window by the
+  display scale on EVERY open (the editor grew x1.25 per open at 125%) and
+  offered "Allow Window to be Resized" (upscaling; hidden for HiDPI-aware
+  plugins); it repeats onSize at the same size while the mouse moves over
+  its window; it rounds our sizes by 1 px and trims its frame by 1-3 px
+  after a project load or a scale change; a Windows scale change reaches
+  its plugin window only when that window is moved or resized,
   `WindowsPrompt.hpp`. The browser
   is the mac's (no favourites: removed), incl. drag and drop.
   Windows-only code in shared files stays under `#if defined(_WIN32)` /
@@ -581,8 +593,31 @@ by CMake (major*65536 + minor*256 + patch, 65536 = 1.0); the iPad plist
   "OXS2" = same bytes): `'OXS2'` + u32 version 4 + u32 master volume + i32
   program slot + u32 len + bank folder (relative to the library root) +
   u32 len + theme (the instance's palette, JSON hex map, opaque to C++, ""
-  = never set) + `.sy1` text. v1 / v2 restore at volume 64, no program;
-  v1..v3 no theme.
+  = never set) + `.sy1` text + SESSION LINES `oxo.<key>=<value>`
+  (`oxo.editorZoom` = EDITOR SIZE). v1 / v2 restore at volume 64, no
+  program; v1..v3 no theme. THE HEADER IS FROZEN AT v4: 1.1.9 and older
+  refuse a higher version, and a refused state = the project opens with
+  the startup patch (saved over if the user saves). New session fields =
+  new `oxo.` lines: every .sy1 reader skips them (`ParseSy1` reads only
+  `ver=` / `color=`), ours keeps unknown ones and writes them back
+  (`otherSession`), and reads a version above 4 as v4. Tests:
+  `EngineCoreTests/StateTests.cpp`, au_harness.
+- EDITOR SIZE (mac VST3 / AUv2, Windows, Linux; the iPad's host sizes its
+  view): PER INSTANCE, in the host session like the theme (hooks
+  `editorZoom` / `setEditorZoom`, VST3 message "OxoEditorZoom", session
+  line `oxo.editorZoom`: OXO_EDITOR_ZOOM_100 = 10000 = the editor's 100%
+  size, so a session moves
+  between platforms); the user's last size (mac NSUserDefaults
+  `oxo.synth2.editorWidth`, others settings.json `windowsEditorWidth`) is
+  only where an instance without one starts (its editor pins it at first
+  open). Both follow the USER's resizes only: our size menu (Windows /
+  Linux: and our corner grip),
+  the host's frame dragged once the editor has settled (1 s) and when the
+  width changes; never a size the host imposes (opening, project reload,
+  scale change, Cubase's 1-3 px trims). The host's own size on open wins
+  (Cubase restores its own): we never request ours back. Live (win + mac)
+  keeps no size per window: with one global width read at every open, the
+  last resize applied to every instance (up to 1.1.9).
 - STARTUP PROGRAM (Synth1: program 001 of bankfolder0): a fresh instance
   plays the first patch of the first bank holding one (`FirstProgram`,
   scans only up to that bank; the factory bank comes first; VST3 processor
@@ -853,7 +888,7 @@ by CMake (major*65536 + minor*256 + patch, 65536 = 1.0); the iPad plist
   only the drawing grid; shown only when `model.requestEditorWidth` is set
   = mac, the iPad gets themes only), themes. Resize = C callback
   passed to `OxoSynth2EditorCreate` → `plugFrame->resizeView`. Window
-  aspect-locked, width in NSUserDefaults `oxo.synth2.editorWidth`.
+  aspect-locked; its size: EDITOR SIZE (`OxoSynth2EditorView`).
 - SCALING (issue #19): the SwiftUI panel is LAID OUT at its final size,
   never stretched (a `.scaleEffect` magnified layers rendered at 770 pt:
   text and lines went soft at every size above 100 %). The 770 x 560 grid
