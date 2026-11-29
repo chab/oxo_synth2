@@ -1,6 +1,7 @@
 #pragma once
 
 #include "public.sdk/source/common/pluginview.h"
+#include "EditorCore/OxoSynth2Bridge.h"
 
 namespace oxo {
 
@@ -25,8 +26,13 @@ private:
     // The logo's UI size menu: the host owns the resize (plugFrame->resizeView
     // then onSize), clamped through checkSizeConstraint.
     void requestHostResize(double width);
+    void rememberWidth(int width);
+    static int32_t SessionZoom(int width);
 
     OxoSynth2Controller *controller_ = nullptr;
+    OxoSynth2Hooks hooks_{};
+    int requestedWidth_ = -1; // our menu's resize, remembered when the host applies it
+    double settledAt_ = 0;    // host resizes before it are the host's own (opening)
     void *nsView_ = nullptr; // retained NSView* from the Swift bridge
 };
 

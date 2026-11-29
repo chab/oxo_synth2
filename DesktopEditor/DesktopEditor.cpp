@@ -258,11 +258,19 @@ std::vector<themes::Named> DesktopEditor::themeFiles() { return sharedThemes().f
 
 DesktopEditor::DesktopEditor(OxoSynth2Controller* controller)
     : CPluginView(nullptr), controller_(controller) {
-    // Prefer last accepted user zoom in the active standard/portable data folder.
-    // Keep the original 700px (~91%) first-run default for compatibility.
-    zoomWidth_=winzoom::LoadWidth(storage::Root(),700,kMinWidth,kMaxWidth);
-    rect=sizedRect(deviceWidth(zoomWidth_));
     if(controller_) hooks_=controller_->MakeHooks();
+    // Like the palette below: the session's size, else the last one the user
+    // picked, pinned to the session.
+    const int32_t session=hooks_.editorZoom ? hooks_.editorZoom(hooks_.ctx) : 0;
+    if(session>0) {
+        zoomWidth_=std::clamp(int(std::lround(double(kDesignWidth)*session/OXO_EDITOR_ZOOM_100)),kMinWidth,kMaxWidth);
+    } else {
+        // Prefer last accepted user zoom in the active standard/portable data folder.
+        // Keep the original 700px (~91%) first-run default for compatibility.
+        zoomWidth_=winzoom::LoadWidth(storage::Root(),700,kMinWidth,kMaxWidth);
+        pinSessionZoom();
+    }
+    rect=sizedRect(deviceWidth(zoomWidth_));
     if(startGraphics()) textCache_=std::make_unique<TextCache>();
     constructLayout();
     buildLearnRects();
@@ -298,6 +306,11 @@ ViewRect DesktopEditor::sizedRect(int deviceWidth) {
 void DesktopEditor::saveZoomWidth(int zoomWidth) {
     zoomWidth_=zoomWidth;
     winzoom::SaveWidth(storage::Root(),zoomWidth,kMinWidth,kMaxWidth);
+    pinSessionZoom();
+}
+void DesktopEditor::pinSessionZoom() const {
+    if(hooks_.setEditorZoom)
+        hooks_.setEditorZoom(hooks_.ctx,int32_t(std::lround(double(zoomWidth_)*OXO_EDITOR_ZOOM_100/kDesignWidth)));
 }
 tresult PLUGIN_API DesktopEditor::setContentScaleFactor(ScaleFactor factor) {
     if(!(factor>0.f)) return kInvalidArgument;

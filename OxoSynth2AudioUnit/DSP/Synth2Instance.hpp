@@ -107,7 +107,7 @@ public:
 
     std::vector<uint8_t> EncodeState() {
         PollProgramChange(); // the session keeps a program the render switched to
-        return vst3::EncodeState({CurrentPatch(), volume_.load(), Program(), Theme()});
+        return vst3::EncodeState({CurrentPatch(), volume_.load(), Program(), Theme(), uint32_t(EditorZoom()), otherSession_});
     }
     bool RestoreState(const uint8_t *data, size_t size) {
         vst3::PluginState st;
@@ -117,6 +117,8 @@ public:
         SetFromHost(s2::kVolumeParamId, st.volume);
         for (int i = 0; i < s2::kParamCount; ++i) SetFromHost(i, p.values[size_t(i)]);
         RestoredTheme(st.theme);
+        RestoredEditorZoom(int32_t(st.editorZoom));
+        otherSession_ = st.otherSession;
         RestoredPatch(p.name, p.color, st.program);
         return true;
     }
@@ -222,6 +224,7 @@ private:
     std::atomic<int32_t> lastCc_{0};
     std::atomic<uint64_t> voices_{0};
     std::atomic<int32_t> volume_{s2::kVolumeParam.def}; // master volume: state chunk, not the patch
+    std::string otherSession_; // a later version's session lines (vst3::PluginState), written back as read
     std::atomic<bool> volumeDirty_{true};
     std::atomic<bool> panic_{false}; // menu > All notes off, done by the next render
     std::atomic<bool> clearDelay_{false}; // a patch load (editor, fullState), ditto

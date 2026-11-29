@@ -316,16 +316,20 @@ private:
     int resizeStartWidth_ = 0;
     int requestedZoomWidth_ = -1; // an editor-initiated resize (menu): saved at once
     int requestedZoom_ = 0;       // its zoom (hosts may round its width by a pixel)
-    // Sizes: the saved width is the zoom at 100% display scale (770 = 100%,
-    // what the size menu shows); the window is it times the host's content
-    // scale factor, in device pixels.
+    // Sizes: a zoom is the width at 100% display scale (770 = 100%, what the
+    // size menu shows); the window is it times the host's content scale
+    // factor, in device pixels. Each instance keeps its own zoom in the
+    // session (hooks editorZoom); the user's last one (settings.json) is only
+    // where a new instance starts. Both follow the user's resizes (menu,
+    // grip, the host's frame), never a size the host imposes.
     float scale_ = 1.f;
-    int zoomWidth_ = 0;           // the zoom last loaded or saved
+    int zoomWidth_ = 0;           // this instance's zoom
     int scaleResizeWidth_ = -1;   // a resize for a new scale factor: not a zoom, not saved
     int deviceWidth(int zoomWidth) const;
     int zoomWidthOf(int deviceWidth) const;
     static Steinberg::ViewRect sizedRect(int deviceWidth);
-    void saveZoomWidth(int zoomWidth);
+    void saveZoomWidth(int zoomWidth); // a user resize: this instance's zoom + the user's last one
+    void pinSessionZoom() const;       // zoomWidth_ into the session
     // Host resizes (its window frame dragged, e.g. FL Studio) count only once
     // the editor has settled (attach + kSizeSettleMs: the opening onSize
     // calls are the host's own default, not the user's), only when the width

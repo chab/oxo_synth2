@@ -13,6 +13,9 @@
 extern "C" {
 #endif
 
+// OxoSynth2Hooks.editorZoom / the state chunk's oxo.editorZoom: 100% size.
+#define OXO_EDITOR_ZOOM_100 10000
+
 typedef struct OxoSynth2Hooks {
     void *ctx;
     int32_t (*getValue)(void *ctx, int32_t id);                // native value
@@ -76,6 +79,12 @@ typedef struct OxoSynth2Hooks {
     // other way (1); a per-user preference, one value for every instance.
     int32_t (*invertWheel)(void *ctx);
     void (*setInvertWheel)(void *ctx, int32_t on);
+    // This instance's editor size (session state, like the theme), in
+    // OXO_EDITOR_ZOOM_100ths of the editor's 100% size, 0 = never set (the
+    // editor then starts at the user's last size and pins it here). Set on
+    // the user's resizes only, never on a size the host imposes.
+    int32_t (*editorZoom)(void *ctx);
+    void (*setEditorZoom)(void *ctx, int32_t zoom);
 } OxoSynth2Hooks;
 
 // Asks the host for a new editor width (the height follows the aspect):

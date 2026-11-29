@@ -43,6 +43,7 @@ public:
     void PatchNameChanged(const std::string &name) override;
     void ProgramChanged(const s2::LibraryProgram &program) override;
     void ThemeChanged(const std::string &theme) override;
+    void EditorZoomChanged(int32_t zoom) override;
     int32_t MidiCC(int id) override { return id >= 0 && id < s2::kParamCount ? learnCc_[size_t(id)] : 0; }
     void SetMidiCC(int id, int32_t cc) override;
     int32_t LastCC() override;

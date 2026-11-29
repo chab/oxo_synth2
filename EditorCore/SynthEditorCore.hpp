@@ -39,6 +39,7 @@ public:
     virtual void PatchNameChanged(const std::string &) {} // e.g. tell the processor
     virtual void ProgramChanged(const s2::LibraryProgram &) {} // ditto (the state chunk keeps it)
     virtual void ThemeChanged(const std::string &) {}           // ditto
+    virtual void EditorZoomChanged(int32_t) {}                  // ditto
     virtual int32_t MidiCC(int id) = 0;
     virtual void SetMidiCC(int id, int32_t cc) = 0;
     virtual int32_t LastCC() = 0;
@@ -126,6 +127,10 @@ public:
     // BEFORE RestoredPatch, whose serial bump makes an open editor re-read it.
     const std::string &Theme() const { return theme_; }
     void RestoredTheme(const std::string &theme) { theme_ = theme; }
+    // This instance's editor size (OxoSynth2Hooks.editorZoom): session
+    // state like the theme, 0 = never set.
+    int32_t EditorZoom() const { return editorZoom_; }
+    void RestoredEditorZoom(int32_t zoom) { editorZoom_ = std::max<int32_t>(zoom, 0); }
 
     // A fresh instance (no session state): the first patch of the library
     // (Synth1 starts on program 001 of its first bank). False = empty library.
@@ -312,6 +317,13 @@ public:
         h.setProgramChange = [](void *c, int32_t on) { C(c)->SetProgramChangeOn(on != 0); };
         h.invertWheel = [](void *) { return int32_t(storage::InvertWheel()); };
         h.setInvertWheel = [](void *, int32_t on) { storage::SetInvertWheel(on != 0); };
+        h.editorZoom = [](void *c) { return C(c)->editorZoom_; };
+        h.setEditorZoom = [](void *c, int32_t zoom) {
+            zoom = std::max<int32_t>(zoom, 0);
+            if (zoom == C(c)->editorZoom_) return;
+            C(c)->editorZoom_ = zoom;
+            C(c)->EditorZoomChanged(zoom);
+        };
         return h;
     }
 
@@ -327,6 +339,7 @@ protected:
     s2::PatchManager library_;
     s2::LibraryProgram program_;
     std::string theme_;
+    int32_t editorZoom_ = 0;
 
 private:
     void SetProgram(const s2::LibraryProgram &p) {

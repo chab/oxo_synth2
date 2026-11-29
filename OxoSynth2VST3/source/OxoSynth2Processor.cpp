@@ -89,6 +89,15 @@ tresult PLUGIN_API OxoSynth2Processor::notify(Vst::IMessage *message) {
         theme_ = size ? std::string(static_cast<const char *>(data), size) : std::string();
         return kResultOk;
     }
+    if (message && strcmp(message->getMessageID(), "OxoEditorZoom") == 0) {
+        int64 zoom = 0;
+        if (message->getAttributes() && message->getAttributes()->getInt("zoom", zoom) == kResultOk && zoom >= 0 &&
+            zoom <= 0x7fffffff) {
+            std::lock_guard<std::mutex> lock(nameMutex_);
+            editorZoom_ = uint32_t(zoom);
+        }
+        return kResultOk;
+    }
     if (message && strcmp(message->getMessageID(), "OxoProgramBank") == 0) {
         const void *data = nullptr;
         uint32 size = 0;
@@ -127,6 +136,8 @@ tresult PLUGIN_API OxoSynth2Processor::getState(IBStream *state) {
         st.patch.color = color_;
         st.program = program_;
         st.theme = theme_;
+        st.editorZoom = editorZoom_;
+        st.otherSession = otherSession_;
     }
     for (int i = 0; i < s2::kParamCount; ++i) st.patch.values[i] = values_[i].load();
     st.volume = volume_.load();
@@ -150,6 +161,8 @@ tresult PLUGIN_API OxoSynth2Processor::setState(IBStream *state) {
         color_ = st.patch.color;
         program_ = st.program;
         theme_ = st.theme;
+        editorZoom_ = st.editorZoom;
+        otherSession_ = st.otherSession;
     }
     for (int i = 0; i < s2::kParamCount; ++i) values_[i] = st.patch.values[i];
     clearDelay_ = true;

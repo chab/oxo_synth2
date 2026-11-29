@@ -79,6 +79,19 @@ int main() {
         expect(std::strcmp(h.themeText(h.ctx), "{\"panel\":\"#A71818\"}") == 0, "other instance keeps its theme");
         expect(Synth2RestoreState(other, blob.data(), n) == 1 && *h2.themeText(h2.ctx) == 0, "v4 state without theme");
     }
+    {   // the editor size is per instance, in the session, like the theme
+        expect(h2.editorZoom(h2.ctx) == 0, "no editor zoom before the editor sets one");
+        h.setEditorZoom(h.ctx, 15000);
+        const int32_t sz = Synth2EncodeState(inst, nullptr, 0);
+        std::vector<uint8_t> st(sz);
+        Synth2EncodeState(inst, st.data(), sz);
+        expect(Synth2RestoreState(other, st.data(), sz) == 1 && h2.editorZoom(h2.ctx) == 15000, "editor zoom restored");
+        h2.initializePatch(h2.ctx);
+        expect(h2.editorZoom(h2.ctx) == 15000, "patch load keeps the editor zoom");
+        h2.setEditorZoom(h2.ctx, 7500);
+        expect(h.editorZoom(h.ctx) == 15000, "other instance keeps its editor zoom");
+        expect(Synth2RestoreState(other, blob.data(), n) == 1 && h2.editorZoom(h2.ctx) == 0, "state without editor zoom");
+    }
     // library through the hooks: write the patch into User slot 1, read it back
     expect(std::strstr(h.libraryJSON(h.ctx), "\"User\"") != nullptr, "library has User bank");
     expect(h.writeLibraryPatch(h.ctx, 0, 0, "Written") == 1, "write slot");
