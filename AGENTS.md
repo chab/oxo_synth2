@@ -177,9 +177,20 @@ by CMake (major*65536 + minor*256 + patch, 65536 = 1.0); the iPad plist
   `WindowsStorage.hpp` / `StorageSelection.hpp` (folders, portable mode),
   `WindowsPresetIndex.hpp` (bank index cache, rescanned in the background
   on every editor / browser open), zoom (settings.json
-  `windowsEditorWidth`: menu sizes / the panel's corner grip saved at once,
-  the HOST's frame resizes only after the editor's first second (hosts
-  send their own default on open) and once they stop, 400 ms or on close),
+  `windowsEditorWidth` = the zoom at 100% display scale, 770 = 100%: menu
+  sizes / the panel's corner grip saved at once, the HOST's frame resizes
+  only after the editor's first second (hosts send their own default on
+  open), only when the width changes, and once they stop, 400 ms or on
+  close), HiDPI (`IPlugViewContentScaleSupport`, Windows only: window =
+  zoom x the host's factor; a new factor keeps the open window's own zoom,
+  saves nothing, settles again). CUBASE (15, HiDPI on, measured with a
+  logging build): without the interface it scaled the window by the
+  display scale on EVERY open (the editor grew x1.25 per open at 125%) and
+  offered "Allow Window to be Resized" (upscaling; hidden for HiDPI-aware
+  plugins); it repeats onSize at the same size while the mouse moves over
+  its window; it rounds our sizes by 1 px and trims its frame by 1-3 px
+  after a project load or a scale change; a Windows scale change reaches
+  its plugin window only when that window is moved or resized,
   `WindowsPrompt.hpp`. The browser
   is the mac's (no favourites: removed), incl. drag and drop.
   Windows-only code in shared files stays under `#if defined(_WIN32)` /
