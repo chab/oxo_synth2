@@ -251,6 +251,8 @@ OXO_TEST(FirstProgramIsTheFirstPatchOfTheFirstBank) {
     OXO_EXPECT_EQ(lib.FindBySource(BankAbsolute(root, where.bank)), 1);
     // nested bank, relative path round trip; root's loose patches = ""
     OXO_EXPECT_EQ(BankRelative(root, (root / "Sets" / "A").string()), std::string("Sets/A"));
+    OXO_EXPECT_EQ(BankAbsolute(root, "Sets/A"), (root / "Sets" / "A").string());
+    OXO_EXPECT(lib.FindBySource(BankAbsolute(root, "Sets/A")) >= 0);
     OXO_EXPECT_EQ(BankRelative(root, root.string()), std::string());
     OXO_EXPECT_EQ(BankAbsolute(root, ""), root.string());
     // empty library: nothing
