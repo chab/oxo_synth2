@@ -1,5 +1,8 @@
 # Oxo Synth2 release notes
 
+## 1.1.10 (20) — 2026-12-03
+- Windows: banks in sub-folders: the browser highlights the loaded patch again and < > step through the bank
+
 ## 1.1.10 (19) — 2026-11-29
 - Windows: Cubase with HiDPI on: the editor no longer grows each time it opens
 - Windows: the editor follows the Windows display scaling (sharp at 125 %, 150 %, etc.)
