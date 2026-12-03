@@ -498,7 +498,7 @@ inline std::string BankRelative(const std::filesystem::path &root, const std::st
     return rel == "." ? std::string() : rel;
 }
 inline std::string BankAbsolute(const std::filesystem::path &root, const std::string &rel) {
-    return rel.empty() ? root.string() : (root / rel).string();
+    return rel.empty() ? root.string() : (root / std::filesystem::path(rel).make_preferred()).string();
 }
 // LibraryProgram::bank of a bank of `lib` (scanned from `root`), and back
 // (-1 = not in the library).
