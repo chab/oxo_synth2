@@ -1,5 +1,8 @@
 # Oxo Synth2 release notes
 
+## 1.1.10 (21) — 2026-12-07
+- Mac: Workaround for a macOS 27.2 bug in Logic Pro: the editor no longer freezes after a sub-menu was opened (menu > Select size / Select theme, MIDI src menus)
+
 ## 1.1.10 (20) — 2026-12-03
 - Windows: banks in sub-folders: the browser highlights the loaded patch again and < > step through the bank
 
