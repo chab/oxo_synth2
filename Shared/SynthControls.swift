@@ -835,20 +835,15 @@ struct MenuDisplay: View {
     @Environment(\.editorScale) private var scale
 
     var body: some View {
-        Menu {
-            ForEach(groups.indices, id: \.self) { g in
-                if groups[g].title.isEmpty {
-                    items(groups[g].items)
-                } else {
-                    Menu(groups[g].title) { items(groups[g].items) }
-                }
-            }
-        } label: {
-            // plain modifiers on the Text: the borderless menu (mac) rebuilds
+        PanelMenu(items: menuItems) {
+            // plain modifiers on the Text: the borderless menu (iPad) rebuilds
             // its label from them, a `ui*` wrapper view would hide them
             Text(label).font(PanelFont(size: 10, weight: .bold, design: .monospaced).font(scale))
                 .foregroundColor(theme.displayText).lineLimit(1)
                 .frame(width: (width - 8) * scale, alignment: .leading)
+                #if os(macOS)
+                .frame(height: 16 * scale) // the whole display opens the menu
+                #endif
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -859,9 +854,10 @@ struct MenuDisplay: View {
         .overlay(RoundedRectangle(cornerRadius: 2 * scale).strokeBorder(Color.black.opacity(0.7), lineWidth: scale))
     }
 
-    private func items(_ list: [(value: Int, label: String)]) -> some View {
-        ForEach(list, id: \.value) { item in
-            Button(item.label) { model.setOnce(id, item.value) }
+    private func menuItems() -> [PanelMenuItem] {
+        groups.flatMap { group -> [PanelMenuItem] in
+            let items = group.items.map { item in PanelMenuItem.button(item.label) { model.setOnce(id, item.value) } }
+            return group.title.isEmpty ? items : [.submenu(group.title, items)]
         }
     }
 }

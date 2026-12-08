@@ -122,6 +122,7 @@ by CMake (major*65536 + minor*256 + patch, 65536 = 1.0); the iPad plist
   `SynthLibrary.swift` (iPad library / factory paths), `SynthTheme.swift`
   (themes, ThemeDialog, LogoMenu), `SynthWheel.swift` (wheel monitor,
   `WheelFeel`), `SynthTooltip.swift`, `SynthUpdateCheck.swift`,
+  `SynthMenu.swift` (`PanelMenu`: the pop-up menus, see Editor),
   `Resources/` (bundled banks, see Patch library).
 - `OxoSynth2.xcodeproj` (synchronized folders): `OxoSynth2/` = iPad app,
   ONLY a screen saying "open it in a host" + version, compiles only its
@@ -837,6 +838,25 @@ by CMake (major*65536 + minor*256 + patch, 65536 = 1.0); the iPad plist
   for updates… (mac / Windows). Windows' sizes are 75..300 % of its 770
   px canvas (`kSizeLevels`), the mac's 75..200 % of 700 pt. The version box in the title band
   opens the GitHub project (`SynthPanelView.projectURL`).
+- POP-UP MENUS (menu button, ctrl src / assign) = `PanelMenu` with a
+  `[PanelMenuItem]` built on open. NO SwiftUI `Menu` WITH SUBMENUS ON THE
+  MAC: there `PanelMenu` is an NSMenu popped up ATTACHED TO NO VIEW
+  (`popUp(positioning:at:in: nil)`, screen coordinates, above the button
+  when there is no room below). The click is a SwiftUI tap (menu opens
+  after the release); the AppKit anchor only gives the screen frame and
+  never takes the mouse: one that opened the menu in its own mouseDown
+  stayed the window's last press view, and AppKit sends the presses of a
+  fast click series (clickCount > 1) there without hit-testing, so quick
+  clicks on the logo / knobs right after dismissing reopened the menu
+  (seen in Live; the test host reproduces it only with real clickCounts). macOS 27.2 (reported fixed in the 27.3 betas): a submenu of a menu
+  attached to the plugin's view, opened then dismissed, freezes the editor
+  (no redraw, sometimes no input; audio fine; reopening the window fixes
+  it) when Logic hosts the AU out of process (`AUHostingServiceXPC_arrow`,
+  how Logic 13 loads it); the menu windows join the plugin window's
+  group. Same bug as FB25497228 (Serum, Omnisphere, FabFilter...);
+  unattached menus = Plogue Bidule's workaround. iPad: SwiftUI `Menu`.
+  Flat menus (browser context menus, ThemeDialog Load / Delete) are
+  unaffected.
 - BROWSER KEYS (mac, `SynthModel.browserKey`): arrows load at once (up /
   down = ◀ ▶, left / right = next column, nearest non-empty slot), Return /
   Enter / Esc close (write dialog: Esc only), Esc closes the logo menu.

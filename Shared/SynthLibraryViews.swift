@@ -101,48 +101,8 @@ struct BottomBar: View {
     }
 
     private var mainMenu: some View {
-        Menu {
-            // Library chores (Import…, library folder, Refresh) live in the
-            // browser's header; write = the red button.
-            Button("Initialize patch") { model.initializePatch() }
-            Divider()
-            Button("Load patch file…") { model.fileAction = .loadPatch }
-            Button("Save patch file…") { model.fileAction = .savePatch }
-            Divider()
-            Button(model.learnActive ? "Exit MIDI Learn" : "MIDI Learn") { model.toggleLearn() }
-            Toggle("Program change", isOn: $model.programChange)
-            Button("All notes off") { model.allNotesOff() }
-            Divider()
-            // = the logo menu's two columns (sizes: only where the editor
-            // resizes its window, not the iPad AUv3)
-            if let resize = model.requestEditorWidth {
-                let size = LogoMenu.activeSize(scale: scale)
-                Menu("Select size") {
-                    ForEach(LogoMenu.sizes, id: \.self) { p in
-                        Toggle("\(p)%", isOn: Binding(get: { p == size }, set: { _ in resize(LogoMenu.width(p)) }))
-                    }
-                }
-            }
-            let active = LogoMenu.activeTheme(model, store)
-            Menu("Select theme") {
-                ForEach(ThemePalette.factory, id: \.name) { t in
-                    Toggle(t.name, isOn: Binding(get: { active == "f:" + t.name }, set: { _ in model.applyTheme(t.palette) }))
-                }
-                if !store.userThemes.isEmpty { Divider() }
-                ForEach(store.userThemes, id: \.name) { t in
-                    Toggle(t.name, isOn: Binding(get: { active == "u:" + t.name }, set: { _ in model.applyTheme(t.palette) }))
-                }
-            }
-            Button("Themes…") { model.showThemes = true }
-            #if os(macOS)
-            Toggle("Invert mouse wheel", isOn: $model.invertWheel)
-            if UpdateCheck.enabled {
-                Divider()
-                Button("Check for updates…") { model.checkForUpdates() }
-            }
-            #endif
-        } label: {
-            // .button + .plain: the label is drawn as-is (centred), not
+        PanelMenu(items: mainMenuItems) {
+            // .button + .plain (iPad): the label is drawn as-is (centred), not
             // re-laid out by the borderless menu style.
             Text("menu").uiFont(11, weight: .semibold).foregroundColor(Theme.buttonText)
                 .uiFrame(width: 50, height: 26)
@@ -154,6 +114,47 @@ struct BottomBar: View {
         .menuIndicator(.hidden)
         .menuOrder(.fixed)
         .uiFrame(width: 50, height: 26)
+    }
+
+    private func mainMenuItems() -> [PanelMenuItem] {
+        // Library chores (Import…, library folder, Refresh) live in the
+        // browser's header; write = the red button.
+        var items: [PanelMenuItem] = [
+            .button("Initialize patch") { model.initializePatch() },
+            .divider,
+            .button("Load patch file…") { model.fileAction = .loadPatch },
+            .button("Save patch file…") { model.fileAction = .savePatch },
+            .divider,
+            .button(model.learnActive ? "Exit MIDI Learn" : "MIDI Learn") { model.toggleLearn() },
+            .button("Program change", checked: model.programChange) { model.programChange.toggle() },
+            .button("All notes off") { model.allNotesOff() },
+            .divider,
+        ]
+        // = the logo menu's two columns (sizes: only where the editor
+        // resizes its window, not the iPad AUv3)
+        if let resize = model.requestEditorWidth {
+            let size = LogoMenu.activeSize(scale: scale)
+            items.append(.submenu("Select size", LogoMenu.sizes.map { p in
+                .button("\(p)%", checked: p == size) { resize(LogoMenu.width(p)) }
+            }))
+        }
+        let active = LogoMenu.activeTheme(model, store)
+        var themes: [PanelMenuItem] = ThemePalette.factory.map { t in
+            .button(t.name, checked: active == "f:" + t.name) { model.applyTheme(t.palette) }
+        }
+        if !store.userThemes.isEmpty { themes.append(.divider) }
+        themes += store.userThemes.map { t in
+            .button(t.name, checked: active == "u:" + t.name) { model.applyTheme(t.palette) }
+        }
+        items.append(.submenu("Select theme", themes))
+        items.append(.button("Themes…") { model.showThemes = true })
+        #if os(macOS)
+        items.append(.button("Invert mouse wheel", checked: model.invertWheel) { model.invertWheel.toggle() })
+        if UpdateCheck.enabled {
+            items += [.divider, .button("Check for updates…") { model.checkForUpdates() }]
+        }
+        #endif
+        return items
     }
 }
 
