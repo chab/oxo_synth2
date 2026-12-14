@@ -136,6 +136,7 @@ tresult PLUGIN_API OxoSynth2Controller::setComponentState(IBStream *state) {
     for (int i = 0; i < s2::kParamCount; ++i) setParamNormalized(Vst::ParamID(i), s2::ToNormalized(i, patch.values[i]));
     setParamNormalized(Vst::ParamID(s2::kVolumeParamId), s2::ToNormalized(s2::kVolumeParamId, st.volume));
     RestoredTheme(st.theme);
+    RestoredSkin(st.skin);
     RestoredEditorZoom(int32_t(st.editorZoom));
     RestoredPatch(patch.name, patch.color, st.program);
     return kResultOk;
@@ -275,6 +276,15 @@ void OxoSynth2Controller::ThemeChanged(const std::string &theme) {
         message->setMessageID("OxoTheme");
         if (Vst::IAttributeList *attributes = message->getAttributes())
             attributes->setBinary("theme", theme.data(), uint32(theme.size()));
+        sendMessage(message);
+        message->release();
+    }
+}
+void OxoSynth2Controller::SkinChanged(const std::string &skin) {
+    if (Vst::IMessage *message = allocateMessage()) {
+        message->setMessageID("OxoSkin");
+        if (Vst::IAttributeList *attributes = message->getAttributes())
+            attributes->setBinary("skin", skin.data(), uint32(skin.size()));
         sendMessage(message);
         message->release();
     }

@@ -100,6 +100,9 @@ public protocol SynthHost: AnyObject {
     /// "" = never set. Re-read when `patchSerial` bumps (session restore).
     var themeText: String { get }
     func setThemeText(_ text: String)
+    /// This instance's active skin ("2D" flat / "3D" rack hardware), session state, "" = classic 2D.
+    var skinText: String { get }
+    func setSkinText(_ text: String)
     /// Menu > Program change: MIDI program changes played (true) or
     /// ignored; a per-user preference, saved by the wrapper.
     var programChange: Bool { get set }
@@ -454,6 +457,8 @@ final class SynthModel: ObservableObject {
     /// Bumps on every whole-theme change (Load, session restore), so the
     /// colour editor re-reads the selected colour.
     @Published private(set) var themeRevision = 0
+    /// Active skin: classic 2D flat panel or rack-mounted 3D hardware.
+    @Published private(set) var skin: SynthSkin = .classic2D
     /// The "Synth2" logo's menu (UI sizes + themes), mac VST3 / AUv2 only.
     @Published var showLogoMenu = false
     /// The open type pick list (a click on its display): the parameter id,
@@ -516,6 +521,8 @@ final class SynthModel: ObservableObject {
         serial = host.patchSerial
         palette = ThemePalette(stateText: host.themeText) ?? ThemeStore.shared.startPalette()
         host.setThemeText(palette.stateText)
+        skin = SynthSkin.from(host.skinText)
+        host.setSkinText(skin.rawValue)
         // Tracked from the start, so entering learn mode never consumes a CC
         // that arrived before.
         ccToken = host.lastCC
@@ -556,6 +563,7 @@ final class SynthModel: ObservableObject {
             patchName = host.patchName
             syncProgram()
             syncTheme()
+            syncSkin()
         }
         let token = host.lastCC
         if token != ccToken {
@@ -627,6 +635,20 @@ final class SynthModel: ObservableObject {
         } else {
             host.setThemeText(palette.stateText)
         }
+    }
+
+    // MARK: - skin (2D flat / 3D hardware rack)
+
+    func applySkin(_ next: SynthSkin) {
+        guard next != skin else { return }
+        skin = next
+        host.setSkinText(skin.rawValue)
+    }
+
+    private func syncSkin() {
+        let restored = SynthSkin.from(host.skinText)
+        if restored != skin { skin = restored }
+        host.setSkinText(skin.rawValue)
     }
 
     // MARK: - edits

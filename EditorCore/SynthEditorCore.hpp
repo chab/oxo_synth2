@@ -39,6 +39,7 @@ public:
     virtual void PatchNameChanged(const std::string &) {} // e.g. tell the processor
     virtual void ProgramChanged(const s2::LibraryProgram &) {} // ditto (the state chunk keeps it)
     virtual void ThemeChanged(const std::string &) {}           // ditto
+    virtual void SkinChanged(const std::string &) {}            // ditto
     virtual void EditorZoomChanged(int32_t) {}                  // ditto
     virtual int32_t MidiCC(int id) = 0;
     virtual void SetMidiCC(int id, int32_t cc) = 0;
@@ -127,6 +128,8 @@ public:
     // BEFORE RestoredPatch, whose serial bump makes an open editor re-read it.
     const std::string &Theme() const { return theme_; }
     void RestoredTheme(const std::string &theme) { theme_ = theme; }
+    const std::string &Skin() const { return skin_; }
+    void RestoredSkin(const std::string &skin) { skin_ = skin; }
     // This instance's editor size (OxoSynth2Hooks.editorZoom): session
     // state like the theme, 0 = never set.
     int32_t EditorZoom() const { return editorZoom_; }
@@ -356,6 +359,13 @@ public:
             C(c)->theme_ = theme;
             C(c)->ThemeChanged(theme);
         };
+        h.skinText = [](void *c) { return C(c)->skin_.c_str(); };
+        h.setSkinText = [](void *c, const char *t) {
+            const std::string skin = t ? t : "";
+            if (skin == C(c)->skin_) return;
+            C(c)->skin_ = skin;
+            C(c)->SkinChanged(skin);
+        };
         h.programChange = [](void *c) { return int32_t(C(c)->ProgramChangeOn()); };
         h.setProgramChange = [](void *c, int32_t on) { C(c)->SetProgramChangeOn(on != 0); };
         h.invertWheel = [](void *) { return int32_t(storage::InvertWheel()); };
@@ -382,6 +392,7 @@ protected:
     s2::PatchManager library_;
     s2::LibraryProgram program_;
     std::string theme_;
+    std::string skin_;
     int32_t editorZoom_ = 0;
 
 private:

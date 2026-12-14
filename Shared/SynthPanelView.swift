@@ -23,8 +23,8 @@ struct SynthPanelView: View {
     @State private var themeDialogPos = CGPoint(x: 220, y: 70)
     /// Width mode: scroll position in view points (0 = top).
     @State private var scrollOffset: CGFloat = 0
-    /// This instance's palette; the panel hands it down as `\.theme`.
-    private var theme: Theme { Theme(model.palette) }
+    /// This instance's palette + active skin; the panel hands it down as `\.theme`.
+    private var theme: Theme { Theme(model.palette, skin: model.skin) }
 
     var body: some View {
         GeometryReader { geo in
@@ -128,7 +128,11 @@ struct SynthPanelView: View {
 
     private func canvas(scale: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
-            theme.panel
+            if theme.isHardware {
+                HardwareBackdrop()
+            } else {
+                theme.panel
+            }
             titleBand(scale: scale)
             oscillators.place(6, 34, 312, 240)
             lfo.place(6, 278, 312, 130)
@@ -187,7 +191,7 @@ struct SynthPanelView: View {
 
     private func titleBand(scale: CGFloat) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8 * scale) {
-            Text("Synth2").oxoFont(20, .bold).foregroundColor(theme.ink)
+            Text("Synth2").oxoFont(20, .bold).foregroundColor(theme.isHardware ? Color.hw(238, 233, 218) : theme.ink)
                 .contentShape(Rectangle())
                 // Logo menu (UI size where the host can resize + theme).
                 // Press + release, not onTapGesture: a tap is cancelled by
@@ -196,7 +200,7 @@ struct SynthPanelView: View {
                     guard hypot(g.translation.width, g.translation.height) < 8 else { return }
                     model.showLogoMenu.toggle()
                 })
-            Text("Virtual Analog").oxoFont(12, .bold).italic().foregroundColor(theme.dimInk)
+            Text("Virtual Analog").oxoFont(12, .bold).italic().foregroundColor(theme.isHardware ? Color.hw(178, 174, 162) : theme.dimInk)
             Spacer()
             if model.uiWidthModeStorage != nil {
                 UIModeToggle(model: model).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 * scale }

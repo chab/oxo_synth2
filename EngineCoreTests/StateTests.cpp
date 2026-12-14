@@ -21,6 +21,31 @@ std::string_view TextOf(const std::vector<uint8_t> &blob, const vst3::PluginStat
     const size_t at = 8 + 4 + 4 + 4 + st.program.bank.size() + 4 + st.theme.size();
     return {reinterpret_cast<const char *>(blob.data()) + at, blob.size() - at};
 }
+
+// The panel skin (2D flat / 3D rack hardware) rides in the same v4 session
+// lines as the editor size, so older readers keep the patch and unknown keys
+// survive a round-trip.
+OXO_TEST(StateSkinRoundTrip) {
+    vst3::PluginState in = Sample();
+    in.skin = "3D";
+    const std::vector<uint8_t> blob = vst3::EncodeState(in);
+    OXO_EXPECT_EQ(int(blob[4]), 4);
+    OXO_EXPECT(TextOf(blob, in).find("\noxo.skin=3D\n") != std::string_view::npos);
+    vst3::PluginState out;
+    OXO_EXPECT(vst3::DecodeState(blob.data(), blob.size(), out));
+    OXO_EXPECT(out.skin == "3D");
+    OXO_EXPECT(out.otherSession.empty());
+    out.skin = "2D";
+    const std::vector<uint8_t> back = vst3::EncodeState(out);
+    vst3::PluginState again;
+    OXO_EXPECT(vst3::DecodeState(back.data(), back.size(), again));
+    OXO_EXPECT(again.skin == "2D");
+    again.skin = "bogus";
+    const std::vector<uint8_t> bad = vst3::EncodeState(again);
+    vst3::PluginState clean;
+    OXO_EXPECT(vst3::DecodeState(bad.data(), bad.size(), clean));
+    OXO_EXPECT(clean.skin.empty());
+}
 } // namespace
 
 // The editor zoom (per instance, session state) round-trips with the rest,

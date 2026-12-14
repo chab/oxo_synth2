@@ -136,6 +136,13 @@ private:
     bool pickTheme(int command, const std::vector<themes::Palette>& picks);
     void setTheme(const themes::Palette& palette, bool fromThemeEditor = false);
     void syncTheme();
+    void setSkin(const std::string& skin);
+    void syncSkin();
+    void appendSkins(HMENU menu, std::vector<std::string>& picks) const;
+    bool pickSkin(int command, const std::vector<std::string>& picks);
+    void drawHardwareBackdrop(Gdiplus::Graphics& g);
+    void applyColors();
+    bool hardware() const { return skin_ == "3D"; }
     void showParameterMenu(int id, int x, int y);
     void stepPatch(int direction);
     void showFileDialog(bool save);
@@ -269,6 +276,7 @@ private:
     HWND focusBefore_{}; // who had the keyboard before takeKeyFocus (none = unknown)
     std::vector<Control> controls_;
     themes::Palette theme_ = themes::Synth2(); // this instance's palette (kept in the session)
+    std::string skin_ = "2D"; // this instance's panel skin: "2D" flat / "3D" rack hardware
     std::array<Gdiplus::Color, themes::kSlotCount> colors_; // theme_ as GDI+ colours
     std::unique_ptr<ThemeEditorWindow, ThemeEditorDeleter> themeEditor_;
     std::unique_ptr<TextCache> textCache_; // GDI+ objects: lives between startGraphics / endGraphics

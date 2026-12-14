@@ -101,6 +101,9 @@ typedef struct OxoSynth2Hooks {
     // the editor), "" = never set. Re-read when patchSerial bumps.
     const char *(*themeText)(void *ctx);
     void (*setThemeText)(void *ctx, const char *text);
+    // This instance's skin ("2D" flat / "3D" hardware), session state, "" = classic 2D.
+    const char *(*skinText)(void *ctx);
+    void (*setSkinText)(void *ctx, const char *text);
     // Menu > Program change: MIDI program changes played (1) or ignored (0);
     // a per-user preference, saved by the wrapper.
     int32_t (*programChange)(void *ctx);

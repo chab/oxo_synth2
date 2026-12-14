@@ -107,7 +107,7 @@ public:
 
     std::vector<uint8_t> EncodeState() {
         PollProgramChange(); // the session keeps a program the render switched to
-        return vst3::EncodeState({CurrentPatch(), volume_.load(), Program(), Theme(), uint32_t(EditorZoom()), otherSession_});
+        return vst3::EncodeState({CurrentPatch(), volume_.load(), Program(), Theme(), uint32_t(EditorZoom()), Skin(), otherSession_});
     }
     bool RestoreState(const uint8_t *data, size_t size) {
         vst3::PluginState st;
@@ -117,6 +117,7 @@ public:
         SetFromHost(s2::kVolumeParamId, st.volume);
         for (int i = 0; i < s2::kParamCount; ++i) SetFromHost(i, p.values[size_t(i)]);
         RestoredTheme(st.theme);
+        RestoredSkin(st.skin);
         RestoredEditorZoom(int32_t(st.editorZoom));
         otherSession_ = st.otherSession;
         RestoredPatch(p.name, p.color, st.program);

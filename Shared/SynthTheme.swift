@@ -4,6 +4,34 @@ import SwiftUI
 import AppKit
 #endif
 
+// See Shared/SynthTheme.swift: dual skin system (classic 2D flat + 3D hardware rack).
+
+enum SynthSkin: String, CaseIterable, Codable {
+    case classic2D = "2D"
+    case hardware3D = "3D"
+
+    var title: String {
+        switch self {
+        case .classic2D: return "2D Flat"
+        case .hardware3D: return "3D Rack Hardware"
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .classic2D: return "2D"
+        case .hardware3D: return "3D"
+        }
+    }
+
+    static func from(_ raw: String) -> SynthSkin {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "3d", "hardware", "rack", "hardware3d": return .hardware3D
+        default: return .classic2D
+        }
+    }
+}
+
 /// The 13 user-editable panel colours (menu > Themes…). Everything else on
 /// the panel is derived from them (off LEDs, knob rim / ticks, section
 /// edges) or fixed (the red write / version boxes, the learn blue).
@@ -491,6 +519,12 @@ struct LogoMenu: View {
                 }
                 Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1).padding(.vertical, 6)
             }
+            column("Skin", width: 160) {
+                ForEach(SynthSkin.allCases, id: \.rawValue) { skin in
+                    row("k:" + skin.rawValue, skin.title, active: model.skin == skin) { model.applySkin(skin) }
+                }
+            }
+            Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1).padding(.vertical, 6)
             column("Theme") {
                 ForEach(ThemePalette.factory, id: \.name) { t in
                     row("f:" + t.name, t.name, active: theme == "f:" + t.name) { model.applyTheme(t.palette) }
@@ -514,13 +548,13 @@ struct LogoMenu: View {
         #endif
     }
 
-    private func column<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
+    private func column<C: View>(_ title: String, width: CGFloat = 120, @ViewBuilder content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(title).oxoFont(9, .semibold).foregroundColor(Dlg.dim)
                 .padding(.horizontal, 8).frame(height: 16)
             content()
         }
-        .frame(width: 120, alignment: .leading)
+        .frame(width: width, alignment: .leading)
         .padding(.horizontal, 2)
     }
 

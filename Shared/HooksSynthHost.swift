@@ -79,6 +79,8 @@ final class HooksSynthHost: SynthHost {
     func allNotesOff() { h.allNotesOff(h.ctx) }
     var themeText: String { str(h.themeText(h.ctx)) }
     func setThemeText(_ text: String) { text.withCString { h.setThemeText(h.ctx, $0) } }
+    var skinText: String { h.skinText?(h.ctx).map { String(cString: $0) } ?? "" }
+    func setSkinText(_ text: String) { text.withCString { h.setSkinText?(h.ctx, $0) } }
     var programChange: Bool {
         get { h.programChange(h.ctx) != 0 }
         set { h.setProgramChange(h.ctx, newValue ? 1 : 0) }

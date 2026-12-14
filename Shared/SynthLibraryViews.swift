@@ -124,6 +124,11 @@ struct BottomBar: View {
                     }
                 }
             }
+            Menu("Select skin") {
+                ForEach(SynthSkin.allCases, id: \.rawValue) { skin in
+                    Toggle(skin.title, isOn: Binding(get: { model.skin == skin }, set: { _ in model.applySkin(skin) }))
+                }
+            }
             let active = LogoMenu.activeTheme(model, store)
             Menu("Select theme") {
                 ForEach(ThemePalette.factory, id: \.name) { t in

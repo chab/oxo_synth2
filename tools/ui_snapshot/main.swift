@@ -131,6 +131,8 @@ final class MockHost: SynthHost {
     func allNotesOff() {}
     var themeText = ""
     func setThemeText(_ text: String) { themeText = text }
+    var skinText = ""
+    func setSkinText(_ text: String) { skinText = text }
     var programChange = false
     var invertWheel = false
 }
@@ -150,11 +152,13 @@ if mode == "browser-loading" {
 }
 if mode == "loading" { mock.libraryScanProgress = (banks: 0, patches: 0, total: 3) }
 let model = SynthModel(host: mock)
+if mode == "hardware" || mode == "hardware-3d" { model.applySkin(.hardware3D) }
 if args.count > 2 {
     if mode != "loading" { model.loadLibrary() }
     if mode == "loading" {
         model.openBrowser()
     } else if args[2] == "themes" {
+    } else if args[2] == "hardware" || args[2] == "hardware-3d" {
     } else if args[2] == "logo" || args[2] == "logo-ipad" {
         // logo-ipad: no resize callback (AUv3) = themes only
         if args[2] == "logo" { model.requestEditorWidth = { _ in } }

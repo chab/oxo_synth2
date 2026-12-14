@@ -50,6 +50,12 @@ constexpr const wchar_t* kTrash=L"Trash";
 #endif
 // Theme.lcdText (Shared/SynthControls.swift): fixed browser / LCD text.
 constexpr int kLcdText=0xE0FFFF;
+// Hardware skin palette: matte charcoal metal, silkscreen off-white, amber
+// displays, red/amber LEDs. Mapped onto colors_ when skin_ == "3D".
+const uint32_t kHwPalette[themes::kSlotCount]={
+    0x1E2024, 0x0E0F12, 0xE8E4D6, 0xE4E0D3, 0x111214, 0x383B40, 0xEEEADC,
+    0x191B1F, 0x5CFF96, 0xFF4C24, 0xFFB04C, 0x0B1211, 0x030707};
+
 // Regions redrawn on their own (design coordinates).
 const RectF kLcdRect(50,484,432,70), kGridRect(548,505,216,28), kBrowserRect(6,34,758,444);
 
@@ -278,8 +284,16 @@ DesktopEditor::DesktopEditor(OxoSynth2Controller* controller)
     // either way pinned to the session.
     const auto restored=hooks_.themeText ? themes::FromStateText(hooks_.themeText(hooks_.ctx)) : std::nullopt;
     theme_=restored ? *restored : sharedThemes().startPalette();
-    for(size_t i=0;i<colors_.size();++i) colors_[i]=rgb(int(theme_[i]));
     if(hooks_.setThemeText) hooks_.setThemeText(hooks_.ctx,themes::StateText(theme_).c_str());
+    if(hooks_.skinText) { const std::string restoredSkin=hooks_.skinText(hooks_.ctx); if(restoredSkin=="2D" || restoredSkin=="3D") skin_=restoredSkin; }
+    if(hooks_.setSkinText) hooks_.setSkinText(hooks_.ctx,skin_.c_str());
+    applyColors();
+}
+void DesktopEditor::applyColors() {
+    for(size_t i=0;i<colors_.size();++i) {
+        const uint32_t v = hardware() ? kHwPalette[i] : theme_[i];
+        colors_[i]=rgb(int(v));
+    }
 }
 DesktopEditor::~DesktopEditor() {
     sharedThemes().flush(true);
@@ -618,7 +632,7 @@ void DesktopEditor::constructLayout() {
 // and it becomes the palette the next new instance starts with.
 void DesktopEditor::setTheme(const themes::Palette& palette,bool fromThemeEditor) {
     theme_=palette;
-    for(size_t i=0;i<colors_.size();++i) colors_[i]=rgb(int(theme_[i]));
+    applyColors();
     if(hooks_.setThemeText) hooks_.setThemeText(hooks_.ctx,themes::StateText(theme_).c_str());
     sharedThemes().remember(theme_);
     if(!fromThemeEditor) refreshThemeEditor();
@@ -635,11 +649,31 @@ void DesktopEditor::syncTheme() {
     }
     if(*restored==theme_) return;
     theme_=*restored;
-    for(size_t i=0;i<colors_.size();++i) colors_[i]=rgb(int(theme_[i]));
+    applyColors();
     refreshThemeEditor();
     staticDirty_=true;
     repaint();
 }
+void DesktopEditor::setSkin(const std::string& skin) {
+    const std::string next=(skin=="3D") ? "3D" : "2D";
+    if(next==skin_) return;
+    skin_=next;
+    applyColors();
+    if(hooks_.setSkinText) hooks_.setSkinText(hooks_.ctx,skin_.c_str());
+    staticDirty_=true;
+    repaint();
+}
+void DesktopEditor::syncSkin() {
+    const std::string restored=hooks_.skinText ? hooks_.skinText(hooks_.ctx) : std::string();
+    const std::string next=(restored=="2D" || restored=="3D") ? restored : "2D";
+    if(next==skin_) return;
+    skin_=next;
+    applyColors();
+    staticDirty_=true;
+    if(hooks_.setSkinText) hooks_.setSkinText(hooks_.ctx,skin_.c_str());
+    repaint();
+}
+
 // LogoMenu's theme column: factory themes, then the user's (saved, then
 // theme files); the active one checked.
 void DesktopEditor::appendThemes(HMENU menu,std::vector<themes::Palette>& picks) const {
@@ -663,6 +697,22 @@ bool DesktopEditor::pickTheme(int command,const std::vector<themes::Palette>& pi
     const int index=command-kThemeCommand;
     if(index<0 || index>=int(picks.size())) return false;
     setTheme(picks[size_t(index)]);
+    return true;
+}
+// Skin menu: classic flat 2D or rack-mounted 3D hardware.
+constexpr int kSkinCommand=140; // distinct from size (120..) / theme (1000+) commands
+void DesktopEditor::appendSkins(HMENU menu,std::vector<std::string>& picks) const {
+    for(const char* name:{"2D","3D"}) {
+        const bool active=skin_==name;
+        AppendMenuW(menu,MF_STRING|(active?MF_CHECKED:0),UINT_PTR(kSkinCommand+int(picks.size())),
+                    (std::string(name)=="2D") ? L"2D Flat" : L"3D Rack Hardware");
+        picks.push_back(name);
+    }
+}
+bool DesktopEditor::pickSkin(int command,const std::vector<std::string>& picks) {
+    const int index=command-kSkinCommand;
+    if(index<0 || index>=int(picks.size())) return false;
+    setSkin(picks[size_t(index)]);
     return true;
 }
 
@@ -810,11 +860,130 @@ RectF DesktopEditor::chromeRect(int id) {
     }
 }
 // The panel's own chrome buttons (< >, write, menu).
+
+// Hardware skin: matte charcoal chassis on a 19-inch rack with warm wood
+// cheeks, beveled seams, slotted rack screws and top-down studio lighting.
+void DesktopEditor::drawHardwareBackdrop(Graphics& g) {
+    fill(g,rgb(0x150F0B),0,0,kDesignWidth,kDesignHeight);
+    for(int x=0;x<10;++x) {
+        const float t=float(x)/9.f;
+        const Color c(BYTE(58+t*46),BYTE(29+t*24),BYTE(15+t*12));
+        fill(g,c,float(x),0,1.f,kDesignHeight);
+        fill(g,c,float(kDesignWidth-1-x),0,1.f,kDesignHeight);
+    }
+    fill(g,Color(80,224,170,118),9.f,0,1.f,kDesignHeight);
+    fill(g,Color(80,224,170,118),kDesignWidth-10.f,0,1.f,kDesignHeight);
+    fill(g,rgb(0x1C1E22),10.f,2.f,750.f,556.f);
+    LinearGradientBrush plate(PointF(0,2),PointF(0,558),rgb(0x24262B),rgb(0x15171A));
+    g.FillRectangle(&plate,10.f,2.f,750.f,556.f);
+    fill(g,Color(150,255,255,255),10.f,2.f,750.f,1.f);
+    fill(g,Color(150,0,0,0),10.f,558.f,750.f,1.f);
+    fill(g,Color(90,0,0,0),10.f,2.f,750.f,10.f);
+    Pen seam(Color(75,0,0,0),1.25f);
+    g.DrawLine(&seam,22.f,30.f,748.f,30.f);
+    g.DrawLine(&seam,22.f,474.f,748.f,474.f);
+    Pen seamHi(Color(34,255,255,255),1.f);
+    g.DrawLine(&seamHi,22.f,31.2f,748.f,31.2f);
+    g.DrawLine(&seamHi,22.f,475.2f,748.f,475.2f);
+    fill(g,rgb(0x131518),14.f,4.f,10.f,36.f);
+    fill(g,rgb(0x131518),746.f,4.f,10.f,36.f);
+    fill(g,rgb(0x131518),14.f,520.f,10.f,36.f);
+    fill(g,rgb(0x131518),746.f,520.f,10.f,36.f);
+    const PointF screws[4]={{34.f,15.5f},{736.f,15.5f},{34.f,544.5f},{736.f,544.5f}};
+    for(const auto& sc:screws) {
+        SolidBrush a(Color(130,0,0,0)),b(rgb(0x4A4D52)),c2(rgb(0x6E7278));
+        g.FillEllipse(&a,sc.X-7.f,sc.Y-7.f,14.f,14.f);
+        g.FillEllipse(&b,sc.X-5.f,sc.Y-5.f,10.f,10.f);
+        g.FillEllipse(&c2,sc.X-3.f,sc.Y-3.f,6.f,6.f);
+        Pen slot(Color(170,0,0,0),1.6f);
+        g.DrawLine(&slot,sc.X-3.2f,sc.Y-3.2f,sc.X+3.2f,sc.Y+3.2f);
+    }
+    LinearGradientBrush sweep(PointF(0,2),PointF(0,558),Color(34,255,255,255),Color(0,0,0,0));
+    g.FillRectangle(&sweep,10.f,2.f,750.f,556.f);
+    LinearGradientBrush shade(PointF(0,558),PointF(0,370),Color(90,0,0,0),Color(0,0,0,0));
+    g.FillRectangle(&shade,10.f,370.f,750.f,188.f);
+}
+
+namespace {
+void drawHardwareKnob(Graphics& g,float x,float y,float size) {
+    const float r=size*.5f;
+    SolidBrush ao(Color(80,0,0,0));
+    g.FillEllipse(&ao,x-r-1.6f,y-r-1.4f,size+3.2f,size+2.8f);
+    SolidBrush collar(rgb(0x3E4248));
+    g.FillEllipse(&collar,x-r,y-r,size,size);
+    Pen collarRim(Color(120,0,0,0),1.f);
+    g.DrawEllipse(&collarRim,x-r,y-r,size,size);
+    const float bodyR=r*.84f;
+    GraphicsPath bodyPath;
+    bodyPath.AddEllipse(x-bodyR,y-bodyR,bodyR*2,bodyR*2);
+    PathGradientBrush body(&bodyPath);
+    body.SetCenterPoint(PointF(x-bodyR*.34f,y-bodyR*.36f));
+    body.SetCenterColor(rgb(0x4A4E54));
+    INT count=1;
+    Color surround[1]={rgb(0x141619)};
+    body.SetSurroundColors(surround,&count);
+    g.FillPath(&body,&bodyPath);
+    for(int i=0;i<24;i++) {
+        const float a=float(i)*2.f*kPi/24.f;
+        const float ca=std::cos(a), sa=std::sin(a);
+        Pen ridge(i%2 ? Color(36,255,255,255) : Color(82,0,0,0),.9f);
+        g.DrawLine(&ridge,PointF(x+ca*bodyR*.72f,y+sa*bodyR*.72f),
+                   PointF(x+ca*bodyR*.96f,y+sa*bodyR*.96f));
+    }
+    Pen bodyRim(Color(110,0,0,0),.8f);
+    g.DrawEllipse(&bodyRim,x-bodyR,y-bodyR,bodyR*2,bodyR*2);
+    Pen sheen(Color(70,255,255,255),1.f);
+    sheen.SetStartCap(LineCapRound); sheen.SetEndCap(LineCapRound);
+    PointF arc[9];
+    for(int i=0;i<9;i++) {
+        const float a=(205.f+float(i)*12.5f)*kPi/180.f;
+        arc[i]=PointF(x+std::cos(a)*bodyR*.62f,y+std::sin(a)*bodyR*.62f);
+    }
+    g.DrawLines(&sheen,arc,9);
+}
+
+void drawHardwareButton(Graphics& g,const Color& base,float x,float y,float w,float h,
+                        bool hovered,bool backlit) {
+    SolidBrush ao(Color(80,0,0,0));
+    g.FillRectangle(&ao,x+.4f,y+h-1.f,w-.8f,1.6f);
+    GraphicsPath path;
+    roundedPath(path,x,y,w,h,2.8f);
+    if(backlit) {
+        Pen glow(Color(70,255,186,80),2.2f);
+        g.DrawPath(&glow,&path);
+    }
+    Color top=blend(base,rgb(0xFFFFFF),.16f);
+    if(hovered) top=blend(top,rgb(0xFFFFFF),.12f);
+    LinearGradientBrush grad(PointF(x,y),PointF(x,y+h),top,muted(base,.72f));
+    g.FillPath(&grad,&path);
+    Pen edge(Color(190,0,0,0),1.f);
+    g.DrawPath(&edge,&path);
+    Pen hi(Color(70,255,255,255),.8f);
+    g.DrawLine(&hi,x+1.4f,y+1.f,x+w-1.4f,y+1.f);
+}
+
+void drawHardwareDisplay(Graphics& g,const Color& top,const Color& bottom,
+                         float x,float y,float w,float h,float radius) {
+    SolidBrush ao(Color(85,0,0,0));
+    g.FillRectangle(&ao,x+1.f,y+h-1.f,w-2.f,1.8f);
+    LinearGradientBrush lcd(PointF(x,y),PointF(x,y+h),top,bottom);
+    GraphicsPath p; roundedPath(p,x,y,w,h,radius);
+    g.FillPath(&lcd,&p);
+    Pen rim(Color(255,0,0,0),1.2f);
+    g.DrawPath(&rim,&p);
+    Pen glass(Color(24,255,255,255),1.f);
+    g.DrawLine(&glass,x+radius+1.f,y+1.2f,x+w-radius-1.f,y+1.2f);
+}
+} // namespace
+
 void DesktopEditor::drawChrome(Graphics& g,int id,bool hovered) {
     const auto& p=colors_;
     const RectF r=chromeRect(id);
     const Color face=id==5 ? rgb(0xB81715) : p[kButton];
-    darkButton(g,face,r.X,r.Y,r.Width,r.Height,hovered);
+    if(hardware()) {
+        if(id==5) drawHardwareButton(g,rgb(0xA8221C),r.X,r.Y,r.Width,r.Height,hovered,true);
+        else drawHardwareButton(g,rgb(0x34383E),r.X,r.Y,r.Width,r.Height,hovered,false);
+    } else darkButton(g,face,r.X,r.Y,r.Width,r.Height,hovered);
     if(id==3 || id==4) {
         text(g,id==3?L"<":L">",r.X+1,r.Y,r.Width-3,r.Height,13,rgb(0xFFFFFF),true,true);
     } else {
@@ -831,6 +1000,17 @@ void DesktopEditor::drawControlStatic(Graphics& g,const Control& c) {
     case Kind::Knob: {
         const float size=c.w/1.3f;
         const float x=c.x+c.w/2, y=c.y+size*.65f;
+        if(hardware()) {
+            const SolidBrush dots(Color(135,p[kLabel].GetR(),p[kLabel].GetG(),p[kLabel].GetB()));
+            for(int i=0;i<11;i++) {
+                const float a=(-140+i*28-90)*kPi/180;
+                const float dotRing=size<=22.f ? size*.65f-2.f : size*.65f-1.2f;
+                g.FillEllipse(&dots,x+std::cos(a)*dotRing-.75f,y+std::sin(a)*dotRing-.75f,1.5f,1.5f);
+            }
+            drawHardwareKnob(g,x,y,size);
+            text(g,c.label,x-25,y+size*.5f+1,50,12,9.5f,rgb(0xECE7D9),false,true);
+            return;
+        }
         // Theme.knobTicks: label ink at 30% opacity.
         const SolidBrush dots(Color(77,p[kLabel].GetR(),p[kLabel].GetG(),p[kLabel].GetB()));
         for(int i=0;i<11;i++) {
@@ -857,11 +1037,13 @@ void DesktopEditor::drawControlStatic(Graphics& g,const Control& c) {
     }
     case Kind::Toggle:
     case Kind::Cycle:
-        darkButton(g,p[kButton],c.x,c.y,c.w,c.h);
+        if(hardware()) drawHardwareButton(g,rgb(0x2B2E33),c.x,c.y,c.w,c.h,false,c.kind==Kind::Toggle);
+        else darkButton(g,p[kButton],c.x,c.y,c.w,c.h);
         text(g,c.label,c.x+(c.kind==Kind::Toggle?12.f:0.f),c.y,
              c.w-(c.kind==Kind::Toggle?14.f:0.f),c.h,10.5f,rgb(0xE8E8E8),true,true);
         return;
     case Kind::Display: {
+        if(hardware()) { drawHardwareDisplay(g,rgb(0x0B1211),rgb(0x030707),c.x,c.y,c.w,c.h,2.f); return; }
         LinearGradientBrush lcd(PointF(c.x,c.y),PointF(c.x,c.y+c.h),p[kDisplayTop],p[kDisplayBottom]);
         GraphicsPath lcdPath;roundedPath(lcdPath,c.x,c.y,c.w,c.h,2.f);
         g.FillPath(&lcd,&lcdPath);
@@ -888,7 +1070,8 @@ void DesktopEditor::drawControlDynamic(Graphics& g,const Control& c,bool hovered
         return;
     case Kind::Badge: {
         const bool on=(c.id<0 || value(c.id)!=0);
-        darkButton(g,on?rgb(0x0F1111):rgb(0x393939),c.x,c.y,c.w,c.h,hovered);
+        if(hardware()) drawHardwareButton(g,on?rgb(0x1A1D20):rgb(0x353A40),c.x,c.y,c.w,c.h,hovered,on);
+        else darkButton(g,on?rgb(0x0F1111):rgb(0x393939),c.x,c.y,c.w,c.h,hovered);
         // Move the four Osc/LFO badge digits down exactly one design pixel.
         text(g,c.label,c.x,c.y+1.f,c.w,c.h-1.f,12,c.id<0?rgb(0xFFFFFF):
              on?rgb(0xFFDA59):rgb(0x777777),true,true);
@@ -904,7 +1087,7 @@ void DesktopEditor::drawControlDynamic(Graphics& g,const Control& c,bool hovered
         // the knob's centre. Match its -140 to +140 degree travel.
         const float angle=(-140+280*frac-90)*kPi/180;
         const float dx=std::cos(angle), dy=std::sin(angle);
-        Pen hand(p[kDial],2.f);
+        Pen hand(hardware()?rgb(0xF0EAD8):p[kDial],2.f);
         hand.SetStartCap(LineCapRound);hand.SetEndCap(LineCapRound);
         g.DrawLine(&hand,PointF(x+dx*radius*.18f,y+dy*radius*.18f),
                    PointF(x+dx*radius*.84f,y+dy*radius*.84f));
@@ -913,7 +1096,10 @@ void DesktopEditor::drawControlDynamic(Graphics& g,const Control& c,bool hovered
     case Kind::Toggle:
     case Kind::Cycle:
         if(hovered) {
-            darkButton(g,p[kButton],c.x,c.y,c.w,c.h,true);
+            if(hardware()) {
+                const bool on=value(c.id)!=0;
+                drawHardwareButton(g,on?rgb(0x1A1D20):rgb(0x353A40),c.x,c.y,c.w,c.h,true,on);
+            } else darkButton(g,p[kButton],c.x,c.y,c.w,c.h,true);
             text(g,c.label,c.x+(c.kind==Kind::Toggle?12.f:0.f),c.y,
                  c.w-(c.kind==Kind::Toggle?14.f:0.f),c.h,10.5f,rgb(0xE8E8E8),true,true);
         }
@@ -927,6 +1113,7 @@ void DesktopEditor::drawControlDynamic(Graphics& g,const Control& c,bool hovered
         if(c.id==9 || c.id==40) { // 2-digit displays, as in SynthPanelView.swift
             wchar_t out[32];std::swprintf(out,32,L"%02d",value(c.id));v=out;
         }
+        if(hardware()) drawHardwareDisplay(g,rgb(0x0B1211),rgb(0x030707),c.x,c.y,c.w,c.h,2.f);
         text(g,v,c.x+1,c.y+1,c.w-2,c.h-2,11,p[kDisplayText],true,true,true);
         return;
     }
@@ -999,6 +1186,27 @@ static void drawWaveShape(Graphics& g,Pen& pen,int shape,float x,float y,float w
 void DesktopEditor::drawWave(Graphics& g,const Control& c) {
     const auto& p=colors_;
     const bool on=(value(c.id)==c.value) || (c.id==42||c.id==47);
+    if(hardware()) {
+        const Color face=on ? rgb(0x2C2113) : rgb(0x25282D);
+        const Color ink=on ? rgb(0xFFB347) : rgb(0xC7C2B4);
+        if(on) {
+            roundedOutline(g,Color(55,255,179,71),c.x-2.f,c.y-2.f,c.w+4.f,c.h+4.f,4.f,1.4f);
+            roundedOutline(g,Color(30,255,179,71),c.x-1.f,c.y-1.f,c.w+2.f,c.h+2.f,3.f,1.f);
+        }
+        roundedFill(g,face,c.x,c.y,c.w,c.h,2.f);
+        roundedOutline(g,on?rgb(0xFFB347):rgb(0x0A0B0D),c.x,c.y,c.w,c.h,2.f);
+        Pen pen(ink,1.7f);
+        pen.SetStartCap(LineCapRound);pen.SetEndCap(LineCapRound);
+        pen.SetLineJoin(LineJoinRound);
+        const float x=c.x+4,y=c.y+3.5f,w=c.w-8,h=c.h-7;
+        int shape=c.symbol;
+        if(c.id==42 || c.id==47) {
+            static constexpr int cycleShapes[]={6,3,5,7,8,0};
+            shape=cycleShapes[std::clamp(value(c.id),0,5)];
+        }
+        drawWaveShape(g,pen,shape,x,y,w,h);
+        return;
+    }
     // Original WaveCell: FLAT fill (no gradient), 2 px corner radius.
     const Color waveFace=on?p[kDisplayText]:p[kButton];
     // Original WaveCell glows only while selected. Three thin, low-alpha
@@ -1080,14 +1288,21 @@ void DesktopEditor::drawTypeMenu(Graphics& g) {
     const RectF r=m.rect();
     if(!visible(RectF(r.X-8.f,r.Y-6.f,r.Width+16.f,r.Height+16.f))) return;
     const auto& p=colors_;
-    // the mac's shadow (black 50 %, radius 6, 3 down): stacked soft rings
-    for(int i=6;i>=1;--i) {
-        SolidBrush shade(Color(BYTE(10),0,0,0));
-        g.FillRectangle(&shade,r.X-float(i),r.Y+3.f-float(i),r.Width+2.f*float(i),r.Height+2.f*float(i));
+    if(hardware()) {
+        SolidBrush shadow(Color(120,0,0,0));
+        g.FillRectangle(&shadow,r.X-1.f,r.Y+3.f,r.Width+2.f,r.Height+2.f);
+        LinearGradientBrush face(PointF(r.X,r.Y),PointF(r.X,r.Y+r.Height),rgb(0x161C1B),rgb(0x070D0D));
+        g.FillRectangle(&face,r);
+    } else {
+        // the mac's shadow (black 50 %, radius 6, 3 down): stacked soft rings
+        for(int i=6;i>=1;--i) {
+            SolidBrush shade(Color(BYTE(10),0,0,0));
+            g.FillRectangle(&shade,r.X-float(i),r.Y+3.f-float(i),r.Width+2.f*float(i),r.Height+2.f*float(i));
+        }
+        LinearGradientBrush face(PointF(r.X,r.Y),PointF(r.X,r.Y+r.Height),p[kDisplayTop],p[kDisplayBottom]);
+        g.FillRectangle(&face,r);
     }
-    LinearGradientBrush face(PointF(r.X,r.Y),PointF(r.X,r.Y+r.Height),p[kDisplayTop],p[kDisplayBottom]);
-    g.FillRectangle(&face,r);
-    const Color ink=p[kDisplayText];
+    const Color ink=hardware() ? rgb(0xFFB04C) : p[kDisplayText];
     const int shown=s2::OfferedStep(typeMenu_,value(typeMenu_),0); // a loaded chorus 3 marks x2
     const bool lfo=typeMenu_==42 || typeMenu_==47;
     Pen cell(Color(89,0,0,0),.5f);
@@ -1114,7 +1329,8 @@ void DesktopEditor::drawTypeMenu(Graphics& g) {
 
 void DesktopEditor::drawStatic(Graphics& g) {
     const auto& p=colors_;
-    fill(g,p[kPanel],0,0,kDesignWidth,kDesignHeight);
+    if(hardware()) drawHardwareBackdrop(g); else fill(g,p[kPanel],0,0,kDesignWidth,kDesignHeight);
+    if(hardware()) { fill(g,rgb(0x0D0E10),6.f,28.f,758.f,6.f); fill(g,rgb(0x15171A),6.f,34.f,758.f,1.f); }
     text(g,L"Synth2",8,5,94,23,20,p[kLabel],true);
     text(g,L"Virtual Analog",84,7,135,20,12,muted(p[kLabel],.75f));
     // SynthPanelView's version box: "V1.1.2(6)  a Synth1 recreation" (the
@@ -1126,8 +1342,12 @@ void DesktopEditor::drawStatic(Graphics& g) {
     const float ink=textCache_ ? textCache_->get(version,10.8f,400.f,false).ink.Width : 160.f; // text()'s size for 10
     const float boxWidth=std::clamp(ink+20.f,168.f,400.f);
     versionLeft_=761.f-boxWidth;
-    fill(g,rgb(0xAD0F0C),versionLeft_,5,boxWidth,20);
-    stroke(g,rgb(0x101010),versionLeft_,5,boxWidth,20);
+    if(hardware()) {
+        drawHardwareButton(g,rgb(0xA8221C),versionLeft_,5,boxWidth,20.f,false,true);
+    } else {
+        fill(g,rgb(0xAD0F0C),versionLeft_,5,boxWidth,20);
+        stroke(g,rgb(0x101010),versionLeft_,5,boxWidth,20);
+    }
     text(g,version,versionLeft_+3,6,boxWidth-6,18,10,rgb(0xFFFFFF),true,true);
     struct Section {float x,y,w,h;const wchar_t* name;};
     static constexpr Section sections[]={
@@ -1141,19 +1361,38 @@ void DesktopEditor::drawStatic(Graphics& g) {
     for(const auto& sec:sections) {
         // Header fill meets the section border exactly, with no one-pixel
         // panel-colour gutter between the title band and its outline.
-        fill(g,p[kHeader],sec.x,sec.y,sec.w,16.f);
-        stroke(g,muted(p[kHeader],.6f),sec.x,sec.y,sec.w,sec.h);
-        text(g,sec.name,sec.x+5,sec.y,sec.w-10,16,12,p[kHeaderText],true);
+        if(hardware()) {
+            const float hx=sec.x,hy=sec.y,hw=sec.w,hh=sec.h;
+            fill(g,Color(70,0,0,0),hx,hy+1.f,hw,hh);
+            fill(g,rgb(0x15171A),hx,hy,hw,hh);
+            fill(g,rgb(0x292C31),hx,hy,hw,16.f);
+            fill(g,Color(40,255,255,255),hx,hy+1.f,hw,1.f);
+            fill(g,rgb(0x0B0C0E),hx,hy+15.f,hw,1.f);
+            stroke(g,rgb(0x090A0C),hx,hy,hw,hh);
+            text(g,sec.name,sec.x+5,sec.y,sec.w-10,16,12,rgb(0xEEF0EE),true);
+        } else {
+            fill(g,p[kHeader],sec.x,sec.y,sec.w,16.f);
+            stroke(g,muted(p[kHeader],.6f),sec.x,sec.y,sec.w,sec.h);
+            text(g,sec.name,sec.x+5,sec.y,sec.w-10,16,12,p[kHeaderText],true);
+        }
     }
-    Pen div(muted(p[kHeader],.45f),.8f);
+    Pen div(hardware()?Color(70,230,225,210):muted(p[kHeader],.45f),.8f);
     static constexpr float dividers[][4]={{180,56,180,110},{14,115,310,115},{218,121,218,268},{14,197,210,197}};
     for(const auto& a:dividers) g.DrawLine(&div,a[0],a[1],a[2],a[3]);
     for(const auto& c:controls_) drawControlStatic(g,c);
     // Original LCD + write/menu + voice grid geometry from Shared/SynthLibraryViews.swift.
+    if(hardware()) {
+        fill(g,Color(70,0,0,0),44.f,478.f,450.f,80.f);
+        fill(g,rgb(0x101214),44.f,478.f,450.f,80.f);
+        stroke(g,rgb(0x07080A),44.f,478.f,450.f,80.f);
+        drawHardwareDisplay(g,rgb(0x0B1211),rgb(0x030707),50,484,432,70,4.f);
+    }
+    else {
     LinearGradientBrush lcd(PointF(50,484),PointF(50,554),p[kDisplayTop],p[kDisplayBottom]);
     GraphicsPath mainLcd;roundedPath(mainLcd,50,484,432,70,4.f);
     g.FillPath(&lcd,&mainLcd);
     roundedOutline(g,rgb(0x070707),50,484,432,70,4.f,1.5f);
+    }
     for(const int id:{3,4,5,6}) drawChrome(g,id,false);
     // Small bottom-right host-resize grip. All drawing scales as one canvas.
     Pen grip(blend(p[kPanel],p[kLabel],.65f),1.f);
@@ -2340,12 +2579,15 @@ void DesktopEditor::showMainMenu(int x,int y) {
     const bool programChange=hooks_.programChange && hooks_.programChange(hooks_.ctx)!=0;
     AppendMenuW(menu,MF_STRING|(programChange?MF_CHECKED:0),17,L"Program change");
     AppendMenuW(menu,MF_STRING,14,L"All notes off");
-    HMENU sizeMenu=CreatePopupMenu(),themeMenu=CreatePopupMenu();
+    HMENU sizeMenu=CreatePopupMenu(),themeMenu=CreatePopupMenu(),skinMenu=CreatePopupMenu();
     appendSizes(sizeMenu,L"");
     std::vector<themes::Palette> picks;
     appendThemes(themeMenu,picks);
+    std::vector<std::string> skinPicks;
+    appendSkins(skinMenu,skinPicks);
     AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
     AppendMenuW(menu,MF_POPUP,UINT_PTR(sizeMenu),L"Select size");
+    AppendMenuW(menu,MF_POPUP,UINT_PTR(skinMenu),L"Select skin");
     AppendMenuW(menu,MF_POPUP,UINT_PTR(themeMenu),L"Select theme");
     AppendMenuW(menu,MF_STRING,15,L"Themes...");
     const bool invertWheel=hooks_.invertWheel && hooks_.invertWheel(hooks_.ctx)!=0;
@@ -2355,7 +2597,7 @@ void DesktopEditor::showMainMenu(int x,int y) {
         AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
         AppendMenuW(menu,MF_STRING|(updateCheck_.Running()?MF_GRAYED:0),16,L"Check for updates...");
     }
-    popupMenu(menu,x,y,[this,programChange,invertWheel,picks](int selected) {
+    popupMenu(menu,x,y,[this,programChange,invertWheel,picks,skinPicks](int selected) {
         switch(selected) {
             case 10:
                 if(hooks_.initializePatch)hooks_.initializePatch(hooks_.ctx);
@@ -2378,7 +2620,7 @@ void DesktopEditor::showMainMenu(int x,int y) {
                 }
                 break;
             case 16: checkForUpdates();break;
-            default: if(!pickTheme(selected,picks)) pickSize(selected);break;
+            default: if(!pickSkin(selected,skinPicks) && !pickTheme(selected,picks)) pickSize(selected);break;
         }
         repaint();
     });
@@ -2454,7 +2696,7 @@ void DesktopEditor::tick() {
     if(hooks_.patchSerial) {
         const int serial=hooks_.patchSerial(hooks_.ctx);
         if(serial!=knownSerial_) {
-            knownSerial_=serial;syncTheme();dirty=true;
+            knownSerial_=serial;syncTheme();syncSkin();dirty=true;
         }
     }
     // Poll even with the browser closed: the first full scan must finish

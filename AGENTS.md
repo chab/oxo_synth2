@@ -1032,6 +1032,17 @@ the iPad plist `OxoSynth2AudioUnit/Info.plist` still carries it by hand.
   .sy1; changing it also becomes the per-user default for new instances
   (`themes.json` "current"); an instance without a session theme adopts
   that default.
+- SKINS: two panel skins, per instance in the SAME frozen-v4 session state
+  (`oxo.skin=2D` / `3D`; hooks `skinText` / `setSkinText`, VST3 message
+  "OxoSkin"; never in a .sy1). `2D` = the classic flat panel (default);
+  `3D` = procedural rack hardware render (`Shared/SynthHardwareSkin.swift`:
+  wood cheeks, charcoal chassis, rack screws, knurled knobs, backlit keys,
+  recessed displays, top-down light) on the EXACT 770x560 design grid, so
+  every control keeps its 2D position / size. Pick in the LogoMenu "Skin"
+  column (mac/iPad) or DesktopEditor's menu > Select skin; the C++ editor
+  mirrors the palette and draws its own hardware backdrop / knobs / keys.
+  Theme colours still determine the 13 palette slots in 2D; 3D maps them to
+  the fixed hardware palette (charcoal, silkscreen, amber displays).
 - LOGO MENU: click on the "Synth2" title = in-panel menu (`LogoMenu`): UI
   size 75..200 % of 700 pt (= Synth1 at its 150 %; the 770 pt canvas is
   only the drawing grid; shown only when `model.requestEditorWidth` is set

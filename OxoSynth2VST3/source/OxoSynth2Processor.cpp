@@ -89,6 +89,14 @@ tresult PLUGIN_API OxoSynth2Processor::notify(Vst::IMessage *message) {
         theme_ = size ? std::string(static_cast<const char *>(data), size) : std::string();
         return kResultOk;
     }
+    if (message && strcmp(message->getMessageID(), "OxoSkin") == 0) {
+        const void *data = nullptr;
+        uint32 size = 0;
+        if (!message->getAttributes() || message->getAttributes()->getBinary("skin", data, size) != kResultOk) size = 0;
+        std::lock_guard<std::mutex> lock(nameMutex_);
+        skin_ = size ? std::string(static_cast<const char *>(data), size) : std::string();
+        return kResultOk;
+    }
     if (message && strcmp(message->getMessageID(), "OxoEditorZoom") == 0) {
         int64 zoom = 0;
         if (message->getAttributes() && message->getAttributes()->getInt("zoom", zoom) == kResultOk && zoom >= 0 &&
@@ -137,6 +145,7 @@ tresult PLUGIN_API OxoSynth2Processor::getState(IBStream *state) {
         st.program = program_;
         st.theme = theme_;
         st.editorZoom = editorZoom_;
+        st.skin = skin_;
         st.otherSession = otherSession_;
     }
     for (int i = 0; i < s2::kParamCount; ++i) st.patch.values[i] = values_[i].load();
@@ -162,6 +171,7 @@ tresult PLUGIN_API OxoSynth2Processor::setState(IBStream *state) {
         program_ = st.program;
         theme_ = st.theme;
         editorZoom_ = st.editorZoom;
+        skin_ = st.skin;
         otherSession_ = st.otherSession;
     }
     for (int i = 0; i < s2::kParamCount; ++i) values_[i] = st.patch.values[i];
