@@ -191,6 +191,10 @@ if find "$STAGE_DIR" -type l | grep -q .; then
     exit 1
 fi
 xattr -cr "$STAGE_DIR"
+# On macOS 26 the provenance xattr is recreated as AppleDouble `._*` entries
+# by pkgbuild even after xattr -cr; remove any that appear before packaging.
+strip_appledouble() { find "$1" \( -name '._*' -o -name '.DS_Store' \) -delete 2>/dev/null || true; }
+strip_appledouble "$STAGE_DIR"
 
 # World-readable, or the host process cannot read root-owned bundle files
 # that arrived as mode 600. a+rX keeps the Mach-O exec bits.
@@ -226,6 +230,7 @@ fi
 
 # ------------------------------------------------------- 4. component pkgs
 echo "==> Building component packages"
+strip_appledouble "$STAGE_DIR"
 # NOT RELOCATABLE: by default Installer looks for a bundle with the same id
 # anywhere on disk (build_vst3.sh's ~/Library copies, the build tree) and
 # updates THAT one instead of writing /Library/Audio/Plug-Ins.

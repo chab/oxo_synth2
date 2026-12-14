@@ -17,6 +17,9 @@ tags, so there are no compare links.
 
 ### Features
 
+- **Editor**: add a selectable 3D rack hardware skin alongside the classic 2D panel **(fork)**
+- **README**: document the fork additions and collapse provenance disclaimers **(fork)**
+
 - **CHANGELOG**: regenerate for 1.1.9 and the fork's unreleased work **(fork)**
 - hide filtered patches; add an all-patches view **(fork)**
 - make the browser actually read the library JSON **(fork)**
@@ -53,6 +56,17 @@ tags, so there are no compare links.
 - keep the build script from choking on its own log **(fork)**
 - **README**: tighter wording for the patch filter bullet **(fork)**
 - document the library browser's categories, stars and tags **(fork)**
+
+## [Tuli Synth2 2.3.3] - 2026-12-14 · build 24
+
+### Features
+
+- **Fork**: publish Tuli Synth2 identity separately from Oxo Synth2 (`com.oxo.music.synth2-3`, Tuli factory IDs, `Synth2.3` user folders)
+- **macOS**: package the fork as a downloadable `.pkg` / `.dmg`
+
+### Fixes
+
+- **macOS installer**: keep AppleDouble sidecars out of generated package payloads
 
 ## [1.1.10] - 2026-12-03 · build 20
 

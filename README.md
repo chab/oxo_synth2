@@ -5,6 +5,9 @@
 **A fork of [Oxo Synth2](https://github.com/chab/oxo_synth2) by François
 Chabloz ([@chab](https://github.com/chab)).**
 
+<details>
+<summary><strong>Fork provenance and disclaimer</strong></summary>
+
 > **Almost none of this is my work.** The synth engine, the clean-room
 > measurement of Synth1, the panel, the iPad app, the VST3/AUv2 packaging and
 > the Windows/Linux ports are all **François Chabloz's** (with the Windows and
@@ -14,21 +17,25 @@ Chabloz ([@chab](https://github.com/chab)).**
 > If you want the plugin itself, get the **official build from the original
 > author**, not from here.
 
-> ### ⚠️ The fork's additions are macOS and iPad only
->
-> **If you are on Windows or Linux, this fork has nothing for you.** Every
-> feature described below — the filter bar, categories, stars, tags, colours,
-> the All patches list, random patch, duplicate finding — is part of the
-> **macOS / iPad** (SwiftUI) editor. The Windows and Linux editors are a
-> separate panel and don't draw any of it.
+</details>
+
+<details>
+<summary><strong>⚠️ The fork's additions are macOS and iPad only</strong></summary>
+
+> **Patch-browser additions are macOS and iPad only.** The filter bar,
+> categories, stars, tags, colours, the All patches list, random patch and
+> duplicate finding are part of the **macOS / iPad** (SwiftUI) editor. The
+> Windows and Linux editors are a separate panel and don't draw any of those.
+> The 3D rack hardware skin, however, is available on all desktop platforms.
 >
 > Your marks aren't lost by opening the library there: categories, stars and
 > tags live in a separate file those panels never touch, so they're simply
-> invisible until you're back on a Mac. But there is no UI for them, and
-> nothing else here is new.
+> invisible until you're back on a Mac.
 >
 > **Windows / Linux users: use [Oxo Synth2 upstream](https://github.com/chab/oxo_synth2)**
 > — it is the same plugin on those platforms.
+
+</details>
 
 Synth2 is a free, open-source recreation of **Synth1**, the classic freeware
 synthesizer by Daichi Laboratory
@@ -37,7 +44,7 @@ synthesizer by Daichi Laboratory
 Formats: macOS VST3 + AUv2, iPad AUv3, Windows VST3 (x64), Linux VST3
 (x86-64, ARM64).
 
-This fork tracks upstream and currently matches **1.1.8, build 17**. See
+This fork tracks upstream and currently matches **1.1.10, build 20**. See
 [Credits](#credits) for who made what.
 
 ## About the original project
@@ -46,6 +53,10 @@ The text below is **François Chabloz's**, from the
 [upstream README](https://github.com/chab/oxo_synth2), kept here so this fork
 does not misrepresent the project's origins. Note the first-person "I" is
 **his**, not the fork author's.
+
+
+<details>
+<summary><strong>Read François Chabloz's upstream introduction</strong></summary>
 
 > Synth1 has been my go-to synth for years, as it has for many musicians, with
 > thousands of patches on the web. Sadly, it seems to have been abandoned in
@@ -66,6 +77,8 @@ does not misrepresent the project's origins. Note the first-person "I" is
 > Note: the original Synth1 was studied only through its audio output. The
 > binary was never disassembled or decompiled (see the clean-room rule in
 > [AGENTS.md](AGENTS.md#rules)).
+
+</details>
 
 ## What this fork adds
 
@@ -189,6 +202,21 @@ switches themes.
   <img src="docs/images/fork_ui_sizes.png" width="300" alt="The logo menu's UI size column: 75%, 100%, 115%, 125%, 140%, 150% and 200%, beside the theme column">
 </p>
 
+### Choose a 2D or 3D hardware skin
+
+The **Skin** selector in the title-bar logo menu (and the bottom LCD menu)
+switches each instance between the classic flat 2D panel and a procedural
+3D rack-mounted hardware skin. The 3D view draws a charcoal powder-coated
+chassis, warm wood side cheeks, beveled seams, slotted rack screws, knurled
+metal knobs, backlit buttons, red/amber LEDs and recessed glass displays,
+using the same 770 × 560 layout grid so every control stays in its exact
+position. The choice is stored with the session (`oxo.skin=2D|3D`), so it
+survives project reloads and travels between platforms.
+
+<p align="center">
+  <img src="docs/images/fork_hardware_skin.png" width="760" alt="The 3D rack hardware skin: charcoal metal chassis, wood side cheeks, rack screws, knurled knobs, backlit buttons and recessed displays">
+</p>
+
 ### Worth knowing
 
 - Because the marks live in a separate file next to your patches, deleting
@@ -214,9 +242,10 @@ Music website. That is where you should get the plugin.**
 - iPad (AUv3): <https://apps.apple.com/us/app/oxo-synth2/id6829692180>
 - Linux x86-64 / ARM64 (VST3): <https://oxo-music.com/products/oxo_synth2>
 
-Those are the **upstream** releases. They do **not** include this fork's patch
-browser — for that, build this repository yourself (see [Building](#building));
-no prebuilt fork binaries are published.
+Those are the **upstream** releases and do **not** include this fork's patch
+browser or 3D skin. Prebuilt fork binaries are published on the
+[GitHub Releases](https://github.com/tulitheprogrammer/tuli_synth2/releases)
+page; to build it yourself see [Building](#building).
 
 Thanks to [sl23](https://github.com/sl2365) for the Windows version and
 [Eufex](https://github.com/eufex) for the Linux version.
@@ -225,6 +254,9 @@ Thanks to [sl23](https://github.com/sl2365) for the Windows version and
 
 > The rest of this section is **François Chabloz's text from the upstream
 > README**, unchanged. The "I" is his.
+
+<details>
+<summary><strong>Read the Relationship to Synth1 statement</strong></summary>
 
 Synth2 is an independent recreation of Synth1 by Daichi Laboratory. It is
 **not affiliated with or endorsed by** Daichi Laboratory. No Synth1 code,
@@ -246,6 +278,8 @@ This fork exists only to add a patch browser. It is **not** an official
 release, is not endorsed by François Chabloz or Daichi Laboratory, and
 publishes no binaries. The clean-room rules above apply here too. Nothing in
 this repository claims any of his work as the fork author's.
+
+</details>
 
 ## Building
 
@@ -556,7 +590,7 @@ without it, and should be judged as a small addition to it.
 | **[sl23](https://github.com/sl2365)** | The Windows VST3 port |
 | **[Eufex](https://github.com/eufex)** | The Linux VST3 port |
 | **Daichi Laboratory** | Synth1 itself — the instrument this recreates. Not affiliated, not involved, and no Synth1 code, binaries or artwork are used |
-| **Fork author** ([@TuliTheProgrammer](https://github.com/TuliTheProgrammer)) | Only the additions listed in [What this fork adds](#what-this-fork-adds): the categories / tags / colours patch browser, filtering, streamed scans, geometric editor scaling, and a few `build_vst3.sh` fixes. Four small fixes that went upstream were also written here |
+| **Fork author** ([@TuliTheProgrammer](https://github.com/TuliTheProgrammer)) | Only the additions listed in [What this fork adds](#what-this-fork-adds): the categories / tags / colours patch browser, filtering, streamed scans, geometric editor scaling, the dual 2D/3D hardware skin, and a few `build_vst3.sh` fixes. Four small fixes that went upstream were also written here |
 
 The license below is **upstream's, unchanged** — the fork author has added no
 copyright line, because the substance of the project is not theirs. If you
