@@ -213,6 +213,13 @@ using the same 770 × 560 layout grid so every control stays in its exact
 position. The choice is stored with the session (`oxo.skin=2D|3D`), so it
 survives project reloads and travels between platforms.
 
+The selected theme paints the 3D hardware too: the chassis, wood cheeks,
+knobs, buttons and LEDs take the theme's hue and tint, while displays and
+readout text keep the theme's own colours — so Red looks like red rack
+hardware, JP-8000 takes its blue-grey metal, and so on. The red version box in
+the title band opens this fork's repository
+([tulitheprogrammer/tuli_synth2](https://github.com/tulitheprogrammer/tuli_synth2)).
+
 <p align="center">
   <img src="docs/images/fork_hardware_skin.png" width="760" alt="The 3D rack hardware skin: charcoal metal chassis, wood side cheeks, rack screws, knurled knobs, backlit buttons and recessed displays">
 </p>

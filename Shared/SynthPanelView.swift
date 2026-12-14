@@ -16,7 +16,7 @@ struct SynthPanelView: View {
 
     static let canvasSpace = "synth2.canvas"
     /// The project's home (the version box opens it).
-    static let projectURL = URL(string: "https://github.com/chab/oxo_synth2")!
+    static let projectURL = URL(string: "https://github.com/tulitheprogrammer/tuli_synth2")!
 
     @ObservedObject var model: SynthModel
     @Environment(\.openURL) private var openURL
@@ -191,7 +191,7 @@ struct SynthPanelView: View {
 
     private func titleBand(scale: CGFloat) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8 * scale) {
-            Text("Synth2").oxoFont(20, .bold).foregroundColor(theme.isHardware ? Color.hw(238, 233, 218) : theme.ink)
+            Text("Synth2").oxoFont(20, .bold).foregroundColor(theme.ink)
                 .contentShape(Rectangle())
                 // Logo menu (UI size where the host can resize + theme).
                 // Press + release, not onTapGesture: a tap is cancelled by
@@ -200,7 +200,7 @@ struct SynthPanelView: View {
                     guard hypot(g.translation.width, g.translation.height) < 8 else { return }
                     model.showLogoMenu.toggle()
                 })
-            Text("Virtual Analog").oxoFont(12, .bold).italic().foregroundColor(theme.isHardware ? Color.hw(178, 174, 162) : theme.dimInk)
+            Text("Virtual Analog").oxoFont(12, .bold).italic().foregroundColor(theme.dimInk)
             Spacer()
             if model.uiWidthModeStorage != nil {
                 UIModeToggle(model: model).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 * scale }

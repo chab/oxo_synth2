@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -73,7 +74,145 @@ inline const std::vector<Named> &Factory() {
 }
 inline const Palette &Synth2() { return Factory().front().palette; }
 
-// RGB(hex:): '#' / spaces around, then exactly 6 hex digits.
+// Hardware palette derivation (ThemePalette.hardware in
+// Shared/SynthTheme.swift): the 13 slots as the 3D rack hardware skin wears
+// them. Kept in lockstep with the Swift function by ThemesTests.cpp.
+inline uint32_t MixRgb(uint32_t a, uint32_t b, double t) {
+    const double k = std::clamp(t, 0.0, 1.0);
+    uint32_t out = 0;
+    for (int shift : {16, 8, 0}) {
+        const double back = double(a >> shift & 255);
+        const double front = double(b >> shift & 255);
+        out |= uint32_t(std::lround(back * (1 - k) + front * k)) << shift;
+    }
+    return out;
+}
+inline double Luma(uint32_t c) {
+    return (0.299 * double(c >> 16 & 255) + 0.587 * double(c >> 8 & 255) + 0.114 * double(c & 255)) / 255.0;
+}
+// RGB(h: s: v:) from HSV (h 0..1, s 0..1, v 0..1), rounded as RGB.hex does.
+inline uint32_t FromHsv(double h, double s, double v) {
+    h = h - std::floor(h);
+    const int i = int(h * 6) % 6;
+    const double f = h * 6 - std::floor(h * 6);
+    const double p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+    double r = v, g = p, b = p;
+    switch (i) {
+    case 0: r = v; g = t; b = p; break;
+    case 1: r = q; g = v; b = p; break;
+    case 2: r = p; g = v; b = t; break;
+    case 3: r = p; g = q; b = v; break;
+    case 4: r = t; g = p; b = v; break;
+    default: r = v; g = p; b = q; break;
+    }
+    auto c = [](double x) { return uint32_t(std::lround(std::clamp(x, 0.0, 1.0) * 255.0)); };
+    return c(r) << 16 | c(g) << 8 | c(b);
+}
+inline void Hsv(uint32_t c, double &h, double &s, double &v) {
+    const double r = double(c >> 16 & 255) / 255.0, g = double(c >> 8 & 255) / 255.0, b = double(c & 255) / 255.0;
+    const double mx = std::max({r, g, b}), mn = std::min({r, g, b}), d = mx - mn;
+    h = 0;
+    if (d > 0) {
+        if (mx == r) h = (g - b) / d;
+        else if (mx == g) h = (b - r) / d + 2;
+        else h = (r - g) / d + 4;
+        h /= 6;
+        if (h < 0) h += 1;
+    }
+    s = mx > 0 ? d / mx : 0;
+    v = mx;
+}
+inline Palette HwPalette(const Palette &p) {
+    double h = 0, s = 0, v = 0;
+    Hsv(p[kPanel], h, s, v);
+    const uint32_t metal = FromHsv(h, std::min(s * 0.45, 0.32), 0.24);
+    const uint32_t label = p[kLabel], headerText = p[kHeaderText];
+    const uint32_t silk = Luma(label) >= 0.45 ? label : Luma(headerText) >= 0.45 ? headerText : 0xE4E0D3;
+    // The 3D header strip is darkened, so dark 2D header text falls back to silk.
+    const uint32_t headerInk = Luma(headerText) >= 0.4 ? headerText : silk;
+    return {metal, p[kHeader], headerInk, silk,
+            MixRgb(p[kKnobBody], 0x101114, 0.35), MixRgb(p[kKnobGradient], 0x666A72, 0.35),
+            p[kKnobDial], MixRgb(p[kButton], 0x181A1F, 0.45), p[kLed], p[kRadio],
+            p[kDisplayText], p[kDisplayTop], p[kDisplayBottom]};
+}
+
+// The derived 3D surface colours (Shared/SynthControls.swift Theme's hw*
+// properties): palette colour mixed toward (r8,g8,b8) by t, as an RGB int.
+inline uint32_t Mix8(uint32_t base, uint32_t target, double t) { return MixRgb(base, target, t); }
+inline uint32_t ScaleRgb(uint32_t c, double k) {
+    auto s = [k](uint32_t v, int shift) {
+        return uint32_t(std::lround(std::clamp(double(v >> shift & 255) * k, 0.0, 255.0))) << shift;
+    };
+    return s(c, 16) | s(c, 8) | s(c, 0);
+}
+// The 3D palette's derived colours, keyed by the same 13 slots: extra
+// surface slots the editor paints (backdrop, plate, rails, screws, knobs,
+// bezel, section boxes, wave keys, badges). Mirrors Theme's hw* properties.
+struct HwColors {
+    uint32_t backdropTop, backdropMid, backdropBottom, plateTop, plateMid, plateBottom;
+    uint32_t railTop, railBottom, railLow, railLowHi, screwHi, screw, screwLo;
+    uint32_t collarHi, collar, collarLo, collarMid, knobBodyHi, knobBody, knobBodyLo;
+    uint32_t bezelTop, bezelMid, bezelBottom, sectionTop, sectionBottom;
+    uint32_t headerTop, headerBottom, keyOnTop, keyOnBottom, keyOffTop, keyOffBottom;
+    uint32_t keyOnInk, keyOnStroke, keyOffInk, keyFace;
+    uint32_t badgeOn, badgeOff, badgeOnInk, badgeOffInk;
+    uint32_t waveFace, waveInk, waveOnFace, waveOnInk;
+    uint32_t woodLo, woodMid;
+};
+inline HwColors HwSurface(const Palette &p) {
+    const Palette h = HwPalette(p);
+    auto m = [&](int slot, uint32_t target, double t) { return Mix8(h[slot], target, t); };
+    auto ms = [&](int slot, double scale, uint32_t target, double t) {
+        return Mix8(ScaleRgb(h[slot], scale), target, t);
+    };
+    HwColors c{};
+    c.backdropTop = m(kPanel, 0x484C52, 0.35);
+    c.backdropMid = m(kPanel, 0x282B2F, 0.45);
+    c.backdropBottom = ms(kPanel, 0.62, 0x121417, 0.5);
+    c.plateTop = m(kPanel, 0x3A3E44, 0.6);
+    c.plateMid = m(kPanel, 0x26292E, 0.6);
+    c.plateBottom = ms(kPanel, 0.55, 0x121316, 0.5);
+    c.railTop = m(kPanel, 0x686C72, 0.6);
+    c.railBottom = m(kPanel, 0x26292E, 0.6);
+    c.railLow = m(kPanel, 0x1A1C1F, 0.6);
+    c.railLowHi = m(kPanel, 0x484B51, 0.6);
+    c.screwHi = m(kPanel, 0xCDD1D5, 0.82);
+    c.screw = m(kPanel, 0x686C72, 0.7);
+    c.screwLo = ms(kPanel, 0.75, 0x24272C, 0.6);
+    c.collarHi = m(kKnobGradient, 0xA6AAB0, 0.55);
+    c.collar = m(kKnobGradient, 0x585C62, 0.55);
+    c.collarLo = m(kKnobBody, 0x181A1E, 0.5);
+    c.collarMid = m(kKnobGradient, 0x70747A, 0.5);
+    c.knobBodyHi = m(kKnobGradient, 0x62666E, 0.45);
+    c.knobBody = m(kKnobBody, 0x282A2E, 0.35);
+    c.knobBodyLo = m(kKnobBody, 0x0C0D0F, 0.5);
+    c.bezelTop = m(kKnobGradient, 0x54585E, 0.55);
+    c.bezelMid = ms(kPanel, 0.72, 0x1A1C20, 0.5);
+    c.bezelBottom = m(kKnobGradient, 0x383C41, 0.55);
+    c.sectionTop = m(kPanel, 0x2C3035, 0.55);
+    c.sectionBottom = ms(kPanel, 0.78, 0x16181C, 0.5);
+    c.headerTop = ms(kHeader, 0.75, 0x181A1E, 0.5);
+    c.headerBottom = ms(kHeader, 0.5, 0x0B0C0F, 0.55);
+    c.keyOnTop = ms(kDisplayText, 0.48, 0x301E0C, 0.35);
+    c.keyOnBottom = ms(kDisplayText, 0.25, 0x160E06, 0.35);
+    c.keyOffTop = m(kPanel, 0x42464C, 0.55);
+    c.keyOffBottom = ms(kPanel, 0.72, 0x14161A, 0.5);
+    c.keyOnInk = m(kDisplayText, 0xFFE4AA, 0.45);
+    c.keyOnStroke = m(kDisplayText, 0xFFBE60, 0.45);
+    c.keyOffInk = m(kLabel, 0xAAAAAA, 0.35);
+    c.keyFace = m(kPanel, 0x2E3136, 0.55);
+    c.badgeOn = m(kKnobBody, 0x1A1D20, 0.5);
+    c.badgeOff = m(kPanel, 0x42464C, 0.55);
+    c.badgeOnInk = h[kDisplayText];
+    c.badgeOffInk = h[kLabel];
+    c.waveFace = c.keyFace;
+    c.waveInk = m(kLabel, 0xCDC8B9, 0.4);
+    c.waveOnFace = ms(kDisplayText, 0.42, 0x2C2113, 0.3);
+    c.waveOnInk = m(kDisplayText, 0xFFB347, 0.4);
+    c.woodLo = Mix8(0x482814, h[kPanel], 0.16);
+    c.woodMid = Mix8(0x985D2D, h[kPanel], 0.16);
+    return c;
+}
 inline bool ParseHex(std::string_view text, uint32_t &rgb) {
     while (!text.empty() && (text.front() == '#' || text.front() == ' ')) text.remove_prefix(1);
     while (!text.empty() && (text.back() == '#' || text.back() == ' ')) text.remove_suffix(1);

@@ -208,3 +208,37 @@ OXO_TEST(ThemeFolderReadsWindowsFiles) {
     OXO_EXPECT(themes::LoadFolder(dir / "missing").empty());
     fs::remove_all(dir);
 }
+
+// The 3D rack skin wears the selected theme: hw palette and surface
+// colours are derived from its 2D palette, in lockstep with Swift's
+// ThemePalette.hardware / Theme's hw* properties (same numbers as
+// /tmp parity check; a formula changed on one side must fail here too).
+OXO_TEST(HardwarePaletteFollowsTheme) {
+    const themes::Palette hw = themes::HwPalette(themes::Synth2());
+    const themes::Palette expected = {0x3D3D39, 0x3B3B38, 0xE6E0B8, 0xE6E0B8, 0x151516, 0x393B3D,
+                                      0xFFFFFF, 0x292928, 0x5CF266, 0xFF331A, 0x73F2FF, 0x123D40, 0x05171A};
+    OXO_EXPECT(hw == expected);
+    // The metal takes the theme's hue (Red -> reddish charcoal, Blues -> blue-grey).
+    const auto factory = themes::Factory();
+    const auto red = std::find_if(factory.begin(), factory.end(), [](const themes::Named &n) { return n.name == "Red"; });
+    const auto jp = std::find_if(factory.begin(), factory.end(), [](const themes::Named &n) { return n.name == "JP-8000"; });
+    OXO_EXPECT(red != factory.end() && jp != factory.end());
+    if (red != factory.end() && jp != factory.end()) {
+        OXO_EXPECT_EQ(themes::HwPalette(red->palette)[themes::kPanel], 0x3D2A2Au);
+        OXO_EXPECT_EQ(themes::HwPalette(red->palette)[themes::kDisplayText], 0x73F2FFu); // readouts keep their colour
+        OXO_EXPECT_EQ(themes::HwPalette(jp->palette)[themes::kPanel], 0x31383Du);
+        // A dark 2D header text (Warm: #000000 on gold) falls back to silk on the 3D header strip.
+        const auto warm = std::find_if(factory.begin(), factory.end(), [](const themes::Named &n) { return n.name == "Warm"; });
+        OXO_EXPECT(warm != factory.end());
+        if (warm != factory.end()) OXO_EXPECT_EQ(themes::HwPalette(warm->palette)[themes::kHeaderText], 0xE4E7ECu);
+    }
+    const themes::HwColors s = themes::HwSurface(themes::Synth2());
+    OXO_EXPECT_EQ(s.woodLo, 0x462B1Au);
+    OXO_EXPECT_EQ(s.plateTop, 0x3B3E40u);
+    OXO_EXPECT_EQ(s.railTop, 0x57595Bu);
+    if (red != factory.end()) {
+        const themes::HwColors r = themes::HwSurface(red->palette);
+        OXO_EXPECT_EQ(r.plateTop, 0x3B363Au); // the chassis follows Red
+        OXO_EXPECT_EQ(r.woodLo, 0x462818u);   // and so do the wood cheeks
+    }
+}

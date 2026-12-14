@@ -278,6 +278,7 @@ private:
     themes::Palette theme_ = themes::Synth2(); // this instance's palette (kept in the session)
     std::string skin_ = "2D"; // this instance's panel skin: "2D" flat / "3D" rack hardware
     std::array<Gdiplus::Color, themes::kSlotCount> colors_; // theme_ as GDI+ colours
+    themes::HwColors hw_; // the 3D skin's derived surface colours (from theme_)
     std::unique_ptr<ThemeEditorWindow, ThemeEditorDeleter> themeEditor_;
     std::unique_ptr<TextCache> textCache_; // GDI+ objects: lives between startGraphics / endGraphics
     bool staticDirty_ = true;

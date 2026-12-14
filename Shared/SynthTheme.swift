@@ -81,6 +81,23 @@ struct RGB: Codable, Equatable {
     var r: Double, g: Double, b: Double
 
     init(r: Double, g: Double, b: Double) { (self.r, self.g, self.b) = (r, g, b) }
+    init(r8: Int, g8: Int, b8: Int) {
+        self.init(r: Double(r8) / 255, g: Double(g8) / 255, b: Double(b8) / 255)
+    }
+
+    static let white = RGB(r: 1, g: 1, b: 1)
+    static let black = RGB(r: 0, g: 0, b: 0)
+
+    var luma: Double { 0.299 * r + 0.587 * g + 0.114 * b }
+
+    func mixed(_ other: RGB, _ t: Double) -> RGB {
+        let k = min(1, max(0, t))
+        return RGB(r: r + (other.r - r) * k, g: g + (other.g - g) * k, b: b + (other.b - b) * k)
+    }
+
+    func multiplied(_ k: Double) -> RGB {
+        RGB(r: min(1, max(0, r * k)), g: min(1, max(0, g * k)), b: min(1, max(0, b * k)))
+    }
 
     init?(hex: String) {
         let s = hex.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
@@ -187,6 +204,43 @@ struct ThemePalette: Equatable {
             if let c = ThemeColor(rawValue: k), let rgb = RGB(hex: v) { colors[c] = rgb }
         }
         self.colors = colors
+    }
+
+    /// The 13 palette slots as the 3D rack hardware skin wears them: the
+    /// powder-coated metal chassis takes a darkened, desaturated cast of the
+    /// theme's panel, the buttons and knobs are pulled toward dark steel, and
+    /// silk-screen ink stays legible (a dark 2D label or header text becomes
+    /// the other ink or off-white). LEDs, radio LEDs and display colours keep
+    /// the theme's own colours. Mirrored in
+    /// `EditorCore/Themes.hpp` (`themes::HwPalette`), so mac / iPad and the
+    /// Windows / Linux editors render the same 3D palette.
+    var hardware: ThemePalette {
+        let panel = self[.panel].hsv
+        let metal = RGB(h: panel.h, s: min(panel.s * 0.45, 0.32), v: 0.24)
+        let label = self[.label]
+        let headerText = self[.headerText]
+        let silk: RGB
+        if label.luma >= 0.45 { silk = label }
+        else if headerText.luma >= 0.45 { silk = headerText }
+        else { silk = RGB(r8: 228, g8: 224, b8: 211) }
+        // The header strip is darkened with the chassis, so a header text
+        // built for a light 2D strip falls back to the silk ink.
+        let headerInk = headerText.luma >= 0.4 ? headerText : silk
+        return ThemePalette(colors: [
+            .panel: metal,
+            .header: self[.header],
+            .headerText: headerInk,
+            .label: silk,
+            .knobBody: self[.knobBody].mixed(RGB(r8: 16, g8: 17, b8: 20), 0.35),
+            .knobGradient: self[.knobGradient].mixed(RGB(r8: 102, g8: 106, b8: 114), 0.35),
+            .knobDial: self[.knobDial],
+            .button: self[.button].mixed(RGB(r8: 24, g8: 26, b8: 31), 0.45),
+            .led: self[.led],
+            .radio: self[.radio],
+            .displayText: self[.displayText],
+            .displayTop: self[.displayTop],
+            .displayBottom: self[.displayBottom],
+        ])
     }
 
     /// The session-state form (`SynthHost.themeText`): the hex map as

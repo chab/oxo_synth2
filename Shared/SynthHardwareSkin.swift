@@ -6,6 +6,7 @@ import SwiftUI
 /// in the original 770 x 560 design grid, multiplied by the live scale, so
 /// controls stay at their exact 2D positions.
 struct HardwareBackdrop: View {
+    @Environment(\.theme) private var theme
     @Environment(\.scale) private var scale
 
     var body: some View {
@@ -16,7 +17,7 @@ struct HardwareBackdrop: View {
 
             // Matte dark charcoal powder-coated metal faceplate, top-down light.
             ctx.fill(Path(full), with: .linearGradient(
-                Gradient(colors: [Color.hw(59, 62, 67), Color.hw(36, 38, 43), Color.hw(22, 24, 27)]),
+                Gradient(colors: [theme.hwBackdropTop, theme.hwBackdropMid, theme.hwBackdropBottom]),
                 startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: 0, y: h)))
 
             // Powder-coat / brushed-metal micro-streaks.
@@ -40,7 +41,7 @@ struct HardwareBackdrop: View {
             // Outer chassis shadow visible around the recessed faceplate.
             let plate = CGRect(x: 10 * s, y: 2 * s, width: 750 * s, height: 556 * s)
             ctx.fill(Path(roundedRect: plate, cornerRadius: 2.5 * s), with: .linearGradient(
-                Gradient(colors: [Color.hw(48, 51, 56), Color.hw(32, 34, 38), Color.hw(19, 20, 23)]),
+                Gradient(colors: [theme.hwPlateTop, theme.hwPlateMid, theme.hwPlateBottom]),
                 startPoint: CGPoint(x: plate.midX, y: 0), endPoint: CGPoint(x: plate.midX, y: h)))
 
             // Warm natural wood side cheeks framing the metal chassis.
@@ -62,10 +63,10 @@ struct HardwareBackdrop: View {
 
             // Top / bottom chassis rails + crisp specular edge highlights.
             ctx.fill(Path(CGRect(x: 10 * s, y: 0, width: 750 * s, height: 3.4 * s)), with: .linearGradient(
-                Gradient(colors: [Color.hw(88, 92, 98), Color.hw(34, 36, 40)]),
+                Gradient(colors: [theme.hwRailTop, theme.hwRailBottom]),
                 startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: 0, y: 3.4 * s)))
             ctx.fill(Path(CGRect(x: 10 * s, y: 556.6 * s, width: 750 * s, height: 3.4 * s)), with: .linearGradient(
-                Gradient(colors: [Color.hw(25, 26, 29), Color.hw(61, 64, 69)]),
+                Gradient(colors: [theme.hwRailLow, theme.hwRailLowHi]),
                 startPoint: CGPoint(x: 0, y: 556.6 * s), endPoint: CGPoint(x: 0, y: h)))
             var topLight = Path()
             topLight.move(to: CGPoint(x: 10 * s, y: 1.1 * s))
@@ -97,7 +98,7 @@ struct HardwareBackdrop: View {
         let rect = CGRect(x: x * s, y: 0, width: width * s, height: height * s)
         ctx.fill(Path(rect), with: .linearGradient(
             Gradient(colors: [
-                Color.hw(108, 60, 29), Color.hw(158, 96, 46), Color.hw(120, 68, 32), Color.hw(80, 43, 20),
+                theme.hwWoodLo, theme.hwWoodMid, theme.hwWoodMid, theme.hwWoodLo,
             ]),
             startPoint: CGPoint(x: rect.minX, y: 0), endPoint: CGPoint(x: rect.maxX, y: 0)))
         // Natural vertical wood grain.
@@ -110,7 +111,7 @@ struct HardwareBackdrop: View {
             p.addCurve(to: CGPoint(x: gx, y: rect.maxY),
                        control1: CGPoint(x: gx + wob, y: rect.height * 0.33),
                        control2: CGPoint(x: gx - wob, y: rect.height * 0.66))
-            ctx.stroke(p, with: .color(i % 2 == 0 ? Color.hw(55, 28, 12, 0.34) : Color.hw(222, 160, 94, 0.23)),
+            ctx.stroke(p, with: .color(i % 2 == 0 ? Color.black.opacity(0.34) : Color.white.opacity(0.23)),
                        lineWidth: (i % 3 == 0 ? 0.85 : 0.45) * s)
         }
         // Specular highlight on the inner lit edge.
@@ -135,7 +136,7 @@ struct HardwareBackdrop: View {
         ctx.fill(Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius,
                                         width: 2 * radius, height: 2 * radius)),
                   with: .radialGradient(
-                    Gradient(colors: [Color.hw(196, 200, 204), Color.hw(94, 98, 104), Color.hw(35, 38, 42)]),
+                    Gradient(colors: [theme.hwScrewHi, theme.hwScrew, theme.hwScrewLo]),
                     center: CGPoint(x: center.x - radius * 0.35, y: center.y - radius * 0.4),
                     startRadius: 0, endRadius: radius * 1.15))
         ctx.stroke(Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius,
@@ -183,7 +184,7 @@ struct HardwareKnobFace: View {
             // Machined metal outer collar / skirt.
             let collar = CGRect(x: c.x - r * 0.94, y: c.y - r * 0.94, width: sz * 0.94, height: sz * 0.94)
             ctx.fill(Path(ellipseIn: collar), with: .linearGradient(
-                Gradient(colors: [Color.hw(152, 156, 162), Color.hw(80, 84, 90), Color.hw(25, 27, 30), Color.hw(104, 108, 114)]),
+                Gradient(colors: [theme.hwCollarHi, theme.hwCollar, theme.hwCollarLo, theme.hwCollarMid]),
                 startPoint: CGPoint(x: collar.minX, y: collar.minY),
                 endPoint: CGPoint(x: collar.maxX, y: collar.maxY)))
             // Knurled radial ridges.
@@ -201,7 +202,7 @@ struct HardwareKnobFace: View {
             // Body: rubberized dark charcoal with top-left metallic sheen.
             let body = CGRect(x: c.x - r * 0.76, y: c.y - r * 0.76, width: sz * 0.76, height: sz * 0.76)
             ctx.fill(Path(ellipseIn: body), with: .radialGradient(
-                Gradient(colors: [Color.hw(74, 78, 84), Color.hw(34, 36, 40), Color.hw(14, 15, 17)]),
+                Gradient(colors: [theme.hwKnobBodyHi, theme.hwKnobBody, theme.hwKnobBodyLo]),
                 center: CGPoint(x: body.minX + 0.32 * sz, y: body.minY + 0.28 * sz),
                 startRadius: 0, endRadius: sz * 0.52))
             // Top-down specular highlight crescent.
@@ -231,18 +232,19 @@ struct HardwareKnobFace: View {
 struct HardwareButtonFace: View {
     var fill: Color?
     var lit: Bool = false
-    var litColor: Color = Color.hw(255, 176, 76)
+    var litColor: Color?
     @Environment(\.theme) private var theme
 
     var body: some View {
         let base = fill ?? theme.button
+        let accent = litColor ?? theme.displayText
         RoundedRectangle(cornerRadius: 2.6)
             .fill(LinearGradient(colors: [
                 lit ? base.opacity(0.75) : base.opacity(0.95),
                 lit ? base : base.opacity(0.8),
             ], startPoint: .top, endPoint: .bottom))
             .overlay(RoundedRectangle(cornerRadius: 2.6).strokeBorder(
-                LinearGradient(colors: lit ? [litColor.opacity(0.9), Color.black.opacity(0.65)]
+                LinearGradient(colors: lit ? [accent.opacity(0.9), Color.black.opacity(0.65)]
                                             : [Color.white.opacity(0.18), Color.black.opacity(0.8)],
                                startPoint: .top, endPoint: .bottom), lineWidth: 1))
             .overlay(RoundedRectangle(cornerRadius: 2.6).inset(by: 2)

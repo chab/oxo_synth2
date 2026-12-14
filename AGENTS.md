@@ -1047,8 +1047,14 @@ the iPad plist `OxoSynth2AudioUnit/Info.plist` still carries it by hand.
   every control keeps its 2D position / size. Pick in the LogoMenu "Skin"
   column (mac/iPad) or DesktopEditor's menu > Select skin; the C++ editor
   mirrors the palette and draws its own hardware backdrop / knobs / keys.
-  Theme colours still determine the 13 palette slots in 2D; 3D maps them to
-  the fixed hardware palette (charcoal, silkscreen, amber displays).
+  The selected theme drives BOTH skins: 2D uses the 13 slots directly; 3D
+  derives a hardware palette from them (`ThemePalette.hardware` in
+  `Shared/SynthTheme.swift`, mirrored by `themes::HwPalette` / `HwSurface` in
+  `EditorCore/Themes.hpp`; `EngineCoreTests/ThemesTests.cpp`
+  `HardwarePaletteFollowsTheme` pins the C++ values). Chassis, wood cheeks,
+  knobs, buttons and LEDs take the theme's hue / tint; displays and readout
+  text keep the theme's own colours; dark 2D header text falls back to
+  silkscreen ink on the darkened 3D header strip.
 - LOGO MENU: click on the "Synth2" title = in-panel menu (`LogoMenu`): UI
   size 75..200 % of 700 pt (= Synth1 at its 150 %; the 770 pt canvas is
   only the drawing grid; shown only when `model.requestEditorWidth` is set

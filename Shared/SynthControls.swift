@@ -10,37 +10,95 @@ import AppKit
 /// fixed colours / fonts.
 struct Theme {
     private let p: ThemePalette
+    private let hw: ThemePalette
     let skin: SynthSkin
-    init(_ palette: ThemePalette, skin: SynthSkin = .classic2D) { p = palette; self.skin = skin }
+    init(_ palette: ThemePalette, skin: SynthSkin = .classic2D) {
+        p = palette
+        hw = palette.hardware
+        self.skin = skin
+    }
     var isHardware: Bool { skin == .hardware3D }
+    /// The palette in effect for the active skin: the user's own 13 colours
+    /// in 2D, the derived rack-hardware palette in 3D.
+    var palette: ThemePalette { isHardware ? hw : p }
 
-    var panel: Color { isHardware ? Color.hw(30, 32, 36) : p[.panel].color }
-    var header: Color { isHardware ? Color.hw(14, 15, 18) : p[.header].color }
-    var headerText: Color { isHardware ? Color.hw(232, 228, 214) : p[.headerText].color }
-    var ink: Color { isHardware ? Color.hw(228, 224, 211) : p[.label].color }
-    var dimInk: Color { isHardware ? Color.hw(175, 171, 160).opacity(0.82) : p[.label].color.opacity(0.7) }
-    var edge: Color { isHardware ? Color.hw(8, 9, 11) : p[.panel].scaled(0.36) }
-    var knobBody: Color { isHardware ? Color.hw(17, 18, 20) : p[.knobBody].color }
-    var knobDial: Color { isHardware ? Color.hw(238, 234, 220) : p[.knobDial].color }
+    var panel: Color { palette[.panel].color }
+    var header: Color { palette[.header].color }
+    var headerText: Color { palette[.headerText].color }
+    var ink: Color { palette[.label].color }
+    var dimInk: Color { palette[.label].color.opacity(isHardware ? 0.82 : 0.7) }
+    var edge: Color { isHardware ? palette[.panel].scaled(0.42) : p[.panel].scaled(0.36) }
+    var knobBody: Color { palette[.knobBody].color }
+    var knobDial: Color { palette[.knobDial].color }
     /// Radial gradient colour (upper-left highlight fading into body).
-    var knobGradient: Color { isHardware ? Color.hw(56, 59, 64) : p[.knobGradient].color }
-    var knobRim: Color { isHardware ? Color.hw(125, 129, 134) : p[.panel].scaled(0.5) }
-    var knobTicks: Color { isHardware ? Color.hw(205, 200, 185).opacity(0.72) : p[.label].color.opacity(0.3) }
-    var button: Color { isHardware ? Color.hw(25, 27, 31) : p[.button].color }
+    var knobGradient: Color { palette[.knobGradient].color }
+    var knobRim: Color { isHardware ? palette[.knobGradient].mixed(RGB(r8: 152, g8: 156, b8: 162), 0.35).color
+                                    : p[.panel].scaled(0.5) }
+    var knobTicks: Color { palette[.label].color.opacity(isHardware ? 0.72 : 0.3) }
+    var button: Color { palette[.button].color }
     static let buttonText = Color(white: 0.93)
-    var ledOn: Color { isHardware ? Color.hw(92, 255, 150) : p[.led].color }
-    var ledOff: Color { isHardware ? Color.hw(38, 67, 51) : p[.led].scaled(0.3) }
-    var radioOn: Color { isHardware ? Color.hw(255, 76, 36) : p[.radio].color }
-    var radioOff: Color { isHardware ? Color.hw(76, 30, 20) : p[.radio].scaled(0.42) }
-    var displayText: Color { isHardware ? Color.hw(255, 176, 76) : p[.displayText].color }
-    var lcdTop: Color { isHardware ? Color.hw(11, 18, 17) : p[.displayTop].color }
-    var lcdBottom: Color { isHardware ? Color.hw(3, 7, 7) : p[.displayBottom].color }
-    var display: Color { isHardware ? Color.hw(6, 12, 12) : p[.displayBottom].color }
+    var ledOn: Color { palette[.led].color }
+    var ledOff: Color { palette[.led].scaled(isHardware ? 0.28 : 0.3) }
+    var radioOn: Color { palette[.radio].color }
+    var radioOff: Color { palette[.radio].scaled(isHardware ? 0.4 : 0.42) }
+    var displayText: Color { palette[.displayText].color }
+    var lcdTop: Color { palette[.displayTop].color }
+    var lcdBottom: Color { palette[.displayBottom].color }
+    var display: Color { isHardware ? palette[.displayBottom].mixed(RGB.black, 0.35).color : p[.displayBottom].color }
     var displayFill: LinearGradient { LinearGradient(colors: [lcdTop, lcdBottom], startPoint: .top, endPoint: .bottom) }
     static let lcdText = Color(red: 0.88, green: 1.0, blue: 1.0)
-    var waveOn: Color { isHardware ? Color.hw(255, 172, 62) : p[.displayText].color }
+    var waveOn: Color { palette[.displayText].color }
     static let red = Color(red: 0.68, green: 0.06, blue: 0.05)
     static let learn = Color(red: 0.35, green: 0.65, blue: 0.91)
+
+    // MARK: 3D rack hardware surface colours (derived from `palette`)
+
+    var hwBackdropTop: Color { palette[.panel].mixed(RGB(r8: 72, g8: 76, b8: 82), 0.35).color }
+    var hwBackdropMid: Color { palette[.panel].mixed(RGB(r8: 40, g8: 43, b8: 47), 0.45).color }
+    var hwBackdropBottom: Color { palette[.panel].multiplied(0.62).mixed(RGB(r8: 18, g8: 20, b8: 23), 0.5).color }
+    var hwPlateTop: Color { palette[.panel].mixed(RGB(r8: 58, g8: 62, b8: 68), 0.6).color }
+    var hwPlateMid: Color { palette[.panel].mixed(RGB(r8: 38, g8: 41, b8: 46), 0.6).color }
+    var hwPlateBottom: Color { palette[.panel].multiplied(0.55).mixed(RGB(r8: 18, g8: 19, b8: 22), 0.5).color }
+    var hwRailTop: Color { palette[.panel].mixed(RGB(r8: 104, g8: 108, b8: 114), 0.6).color }
+    var hwRailBottom: Color { palette[.panel].mixed(RGB(r8: 38, g8: 41, b8: 46), 0.6).color }
+    var hwRailLow: Color { palette[.panel].mixed(RGB(r8: 26, g8: 28, b8: 31), 0.6).color }
+    var hwRailLowHi: Color { palette[.panel].mixed(RGB(r8: 72, g8: 75, b8: 81), 0.6).color }
+    var hwScrewHi: Color { palette[.panel].mixed(RGB(r8: 205, g8: 209, b8: 213), 0.82).color }
+    var hwScrew: Color { palette[.panel].mixed(RGB(r8: 104, g8: 108, b8: 114), 0.7).color }
+    var hwScrewLo: Color { palette[.panel].multiplied(0.75).mixed(RGB(r8: 36, g8: 39, b8: 44), 0.6).color }
+    var hwCollarHi: Color { palette[.knobGradient].mixed(RGB(r8: 166, g8: 170, b8: 176), 0.55).color }
+    var hwCollar: Color { palette[.knobGradient].mixed(RGB(r8: 88, g8: 92, b8: 98), 0.55).color }
+    var hwCollarLo: Color { palette[.knobBody].mixed(RGB(r8: 24, g8: 26, b8: 30), 0.5).color }
+    var hwCollarMid: Color { palette[.knobGradient].mixed(RGB(r8: 112, g8: 116, b8: 122), 0.5).color }
+    var hwKnobBodyHi: Color { palette[.knobGradient].mixed(RGB(r8: 98, g8: 102, b8: 110), 0.45).color }
+    var hwKnobBody: Color { palette[.knobBody].mixed(RGB(r8: 40, g8: 42, b8: 46), 0.35).color }
+    var hwKnobBodyLo: Color { palette[.knobBody].mixed(RGB(r8: 12, g8: 13, b8: 15), 0.5).color }
+    var hwBezelTop: Color { palette[.knobGradient].mixed(RGB(r8: 84, g8: 88, b8: 94), 0.55).color }
+    var hwBezelMid: Color { palette[.panel].multiplied(0.72).mixed(RGB(r8: 26, g8: 28, b8: 32), 0.5).color }
+    var hwBezelBottom: Color { palette[.knobGradient].mixed(RGB(r8: 56, g8: 60, b8: 65), 0.55).color }
+    var hwSectionTop: Color { palette[.panel].mixed(RGB(r8: 44, g8: 48, b8: 53), 0.55).color }
+    var hwSectionBottom: Color { palette[.panel].multiplied(0.78).mixed(RGB(r8: 22, g8: 24, b8: 28), 0.5).color }
+    var hwHeaderTop: Color { palette[.header].multiplied(0.75).mixed(RGB(r8: 24, g8: 26, b8: 30), 0.5).color }
+    var hwHeaderBottom: Color { palette[.header].multiplied(0.5).mixed(RGB(r8: 11, g8: 12, b8: 15), 0.55).color }
+    var hwKeyOnTop: Color { palette[.displayText].multiplied(0.48).mixed(RGB(r8: 48, g8: 30, b8: 12), 0.35).color }
+    var hwKeyOnBottom: Color { palette[.displayText].multiplied(0.25).mixed(RGB(r8: 22, g8: 14, b8: 6), 0.35).color }
+    var hwKeyOffTop: Color { palette[.panel].mixed(RGB(r8: 66, g8: 70, b8: 76), 0.55).color }
+    var hwKeyOffBottom: Color { palette[.panel].multiplied(0.72).mixed(RGB(r8: 20, g8: 22, b8: 26), 0.5).color }
+    var hwKeyOnInk: Color { palette[.displayText].mixed(RGB(r8: 255, g8: 228, b8: 170), 0.45).color }
+    var hwKeyOnStroke: Color { palette[.displayText].mixed(RGB(r8: 255, g8: 190, b8: 96), 0.45).color }
+    var hwKeyOffInk: Color { palette[.label].mixed(RGB(r8: 170, g8: 170, b8: 170), 0.35).color }
+    var hwKeyFace: Color { palette[.panel].mixed(RGB(r8: 46, g8: 49, b8: 54), 0.55).color }
+    var hwKnobLabel: Color { palette[.label].color }
+    var hwBadgeOn: Color { palette[.knobBody].mixed(RGB(r8: 26, g8: 29, b8: 32), 0.5).color }
+    var hwBadgeOff: Color { palette[.panel].mixed(RGB(r8: 66, g8: 70, b8: 76), 0.55).color }
+    var hwBadgeOnInk: Color { palette[.displayText].color }
+    var hwBadgeOffInk: Color { palette[.label].color.opacity(0.45) }
+    var hwWaveFace: Color { hwKeyFace }
+    var hwWaveInk: Color { palette[.label].mixed(RGB(r8: 205, g8: 200, b8: 185), 0.4).color }
+    var hwWaveOnFace: Color { palette[.displayText].multiplied(0.42).mixed(RGB(r8: 44, g8: 33, b8: 19), 0.3).color }
+    var hwWaveOnInk: Color { palette[.displayText].mixed(RGB(r8: 255, g8: 179, b8: 71), 0.4).color }
+    var hwWoodLo: Color { RGB(r8: 72, g8: 40, b8: 20).mixed(palette[.panel], 0.16).color }
+    var hwWoodMid: Color { RGB(r8: 152, g8: 93, b8: 45).mixed(palette[.panel], 0.16).color }
 }
 
 extension Color {
@@ -414,7 +472,7 @@ struct ToggleButton: View {
             Text(title).oxoFont(10, .semibold).foregroundColor(Theme.buttonText).lineLimit(1).fixedSize()
         }
         .frame(width: width * scale, height: 17 * scale)
-        .background(ButtonFace(lit: on, litColor: theme.isHardware ? theme.ledOn : theme.button))
+        .background(ButtonFace(lit: on, litColor: theme.isHardware ? theme.ledOn : nil))
         .contentShape(Rectangle())
         .onTapGesture { model.setOnce(id, on ? 0 : 1) }
         .learnable(model, id)
@@ -444,7 +502,7 @@ struct CycleButton: View {
 struct ButtonFace: View {
     var fill: Color?
     var lit: Bool = false
-    var litColor: Color = Color.hw(255, 176, 76)
+    var litColor: Color?
     @Environment(\.theme) private var theme
     var body: some View {
         if theme.isHardware {
@@ -486,16 +544,23 @@ struct PanelButton: View {
 /// on / off switch (lit digit = on).
 struct Badge: View {
     @ObservedObject var model: SynthModel
+    @Environment(\.theme) private var theme
     let text: String
     var id: Int?
     @Environment(\.scale) private var scale
 
     var body: some View {
         let on = id.map { model.values[$0] != 0 } ?? true
+        let ink: Color = theme.isHardware
+            ? (on ? (id == nil ? theme.ink : theme.hwBadgeOnInk) : theme.hwBadgeOffInk)
+            : (on ? (id == nil ? .white : Color(red: 1, green: 0.85, blue: 0.35)) : Color(white: 0.45))
+        let faceFill: Color = theme.isHardware
+            ? (on ? theme.hwBadgeOn : theme.hwBadgeOff)
+            : (on ? Color.black : Color(white: 0.22))
         let face = Text(text).oxoFont(12, .heavy)
-            .foregroundColor(on ? (id == nil ? .white : Color(red: 1, green: 0.85, blue: 0.35)) : Color(white: 0.45))
+            .foregroundColor(ink)
             .frame(width: 16 * scale, height: 18 * scale)
-            .background(RoundedRectangle(cornerRadius: 2).fill(on ? Color.black : Color(white: 0.22)))
+            .background(RoundedRectangle(cornerRadius: 2).fill(faceFill))
             .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Color(white: 0.5), lineWidth: 1))
         if let id {
             face.contentShape(Rectangle())
@@ -627,17 +692,17 @@ private struct WaveCell: View {
         FlatCanvas(bleed: 4 * scale) { ctx, cell in
             let face = Path(roundedRect: cell, cornerRadius: 2 * scale)
             if theme.isHardware {
-                // recessed backlit hardware key: dark bevel + warm glow when lit
+                // recessed backlit hardware key: dark bevel + theme glow when lit
                 ctx.fill(face, with: .linearGradient(
-                    Gradient(colors: on ? [Color.hw(108, 66, 24), Color.hw(48, 30, 12)]
-                                        : [Color.hw(44, 47, 52), Color.hw(20, 22, 25)]),
+                    Gradient(colors: on ? [theme.hwKeyOnTop, theme.hwKeyOnBottom]
+                                        : [theme.hwKeyOffTop, theme.hwKeyOffBottom]),
                     startPoint: CGPoint(x: 0, y: cell.minY), endPoint: CGPoint(x: 0, y: cell.maxY)))
                 if on { ctx.glow(face, theme.waveOn.opacity(0.45), radius: 2.4 * scale) }
                 ctx.strokeBorder(cell, cornerRadius: 2 * scale, Color.black.opacity(0.82), lineWidth: 1)
                 ctx.stroke(Path(roundedRect: cell.insetBy(dx: 1.5 * scale, dy: 1.5 * scale), cornerRadius: 1.4 * scale),
-                           with: .color(on ? Color.hw(255, 190, 96).opacity(0.7) : Color.white.opacity(0.13)), lineWidth: 0.7 * scale)
+                           with: .color(on ? theme.hwKeyOnStroke.opacity(0.7) : Color.white.opacity(0.13)), lineWidth: 0.7 * scale)
                 ctx.stroke(icon.path(in: cell.insetBy(dx: 4 * scale, dy: 3.5 * scale)),
-                           with: .color(on ? Color.hw(255, 228, 170) : Color.hw(200, 198, 190)),
+                           with: .color(on ? theme.hwKeyOnInk : theme.hwKeyOffInk),
                            style: StrokeStyle(lineWidth: 1.3 * scale, lineCap: .round, lineJoin: .round))
             } else {
                 if on { ctx.glow(face, theme.waveOn.opacity(0.6), radius: 2 * scale) }
@@ -726,7 +791,7 @@ struct ValueDisplay: View {
                 // Recessed bezel + glass display with subtle reflection.
                 let bezel = r.insetBy(dx: -1.2 * scale, dy: -1.2 * scale)
                 ctx.fill(Path(roundedRect: bezel, cornerRadius: 3 * scale), with: .linearGradient(
-                    Gradient(colors: [Color.hw(74, 77, 83), Color.hw(25, 27, 31), Color.hw(48, 51, 56)]),
+                    Gradient(colors: [theme.hwBezelTop, theme.hwBezelMid, theme.hwBezelBottom]),
                     startPoint: CGPoint(x: 0, y: bezel.minY), endPoint: CGPoint(x: 0, y: bezel.maxY)))
                 ctx.fill(Path(roundedRect: r, cornerRadius: 2 * scale), with: .linearGradient(
                     Gradient(colors: [theme.lcdTop, theme.lcdBottom]),
@@ -840,7 +905,7 @@ struct SectionBox<Content: View>: View {
         ZStack(alignment: .topLeading) {
             if theme.isHardware {
                 RoundedRectangle(cornerRadius: 3 * scale)
-                    .fill(LinearGradient(colors: [Color.hw(38, 41, 46), Color.hw(24, 26, 30)],
+                    .fill(LinearGradient(colors: [theme.hwSectionTop, theme.hwSectionBottom],
                                          startPoint: .top, endPoint: .bottom))
                 RoundedRectangle(cornerRadius: 3 * scale)
                     .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.16), Color.black.opacity(0.82)],
@@ -856,7 +921,7 @@ struct SectionBox<Content: View>: View {
                     Spacer(minLength: 0)
                 }
                 .frame(width: width * scale, height: 16 * scale, alignment: .leading)
-                .background(LinearGradient(colors: [Color.hw(20, 22, 26), Color.hw(11, 12, 15)],
+                .background(LinearGradient(colors: [theme.hwHeaderTop, theme.hwHeaderBottom],
                                            startPoint: .top, endPoint: .bottom))
                 .overlay(alignment: .bottom) {
                     Rectangle().fill(Color.white.opacity(0.09)).frame(height: 0.7 * scale)

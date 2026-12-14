@@ -18,6 +18,8 @@ tags, so there are no compare links.
 ### Features
 
 - **Editor**: add a selectable 3D rack hardware skin alongside the classic 2D panel **(fork)**
+- **Editor**: the selected theme paints the 3D hardware skin too (chassis, wood, knobs, buttons, LEDs) **(fork)**
+- **Editor**: the title-band version box opens this fork's GitHub repository **(fork)**
 - **README**: document the fork additions and collapse provenance disclaimers **(fork)**
 
 - **CHANGELOG**: regenerate for 1.1.9 and the fork's unreleased work **(fork)**
