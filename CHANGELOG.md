@@ -59,6 +59,13 @@ tags, so there are no compare links.
 - **README**: tighter wording for the patch filter bullet **(fork)**
 - document the library browser's categories, stars and tags **(fork)**
 
+## [Tuli Synth2 2.3.4] - 2026-12-15 · build 25
+
+### Features
+
+- **Editor**: the selected theme paints the 3D rack hardware skin too (chassis, wood cheeks, knobs, buttons, LEDs) **(fork)**
+- **Editor**: the title-band version box now opens this fork's GitHub repository **(fork)**
+
 ## [Tuli Synth2 2.3.3] - 2026-12-14 · build 24
 
 ### Features

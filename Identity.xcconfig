@@ -45,8 +45,8 @@ OXO_LIBRARY_FOLDER = Oxo Music/Synth2.3
 // Version (VST3, AUv2, iPad app + extension). The AU's integer `version`
 // (AudioComponents): the AUv2's is derived by CMake, the iPad
 // OxoSynth2AudioUnit/Info.plist one is set by hand next to it.
-MARKETING_VERSION = 2.3.3
-CURRENT_PROJECT_VERSION = 24
+MARKETING_VERSION = 2.3.4
+CURRENT_PROJECT_VERSION = 25
 
 // Apple signing team (iPad). Override without touching this file in a
 // gitignored Identity.local.xcconfig (any key above too).
