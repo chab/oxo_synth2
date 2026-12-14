@@ -1,0 +1,45 @@
+name: Change request
+description: Track a bug fix, feature, documentation update, or maintenance change.
+title: "[Change] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Every change should have an issue and a matching pull request.
+        Reference this issue from the PR with `Closes #<issue-number>`.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / motivation
+      description: What is wrong, missing, or worth improving?
+      placeholder: Describe the current behavior and why it matters.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Proposed scope
+      description: What will change, and what is explicitly out of scope?
+      placeholder: Bullet points are fine.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: How will we know the change is complete?
+      placeholder: List concrete checks or user-visible outcomes.
+    validations:
+      required: true
+  - type: textarea
+    id: validation
+    attributes:
+      label: Validation plan
+      description: Tests, builds, snapshots, or manual checks to run.
+      placeholder: e.g. make -C EngineCoreTests test; VST3 Release build; UI snapshots.
+  - type: input
+    id: area
+    attributes:
+      label: Area
+      description: Optional subsystem (Editor, Engine, Browser, Installer, Docs, Build).

@@ -28,6 +28,12 @@ keep this file current, not chronological.
   anchor moves).
 - Commit at every significant step; messages = subject + body, no AI
   attribution trailers. Filter build / test output, never dump full logs.
+- CHANGE TRACKING: every change starts as a GitHub issue (use the
+  "Change request" template). Work on a focused branch, open a pull request
+  that links the issue with `Closes #N`, and merge to `master` only through
+  that PR — never push directly to `master`. The PR should list what was
+  validated (tests, build, snapshots). This gives every change a tracked
+  issue and reviewable history; do not skip it for "small" changes.
 
 ## What this is
 
