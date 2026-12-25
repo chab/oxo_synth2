@@ -112,10 +112,8 @@ tresult PLUGIN_API OxoSynth2Processor::notify(Vst::IMessage *message) {
     }
     if (message && strcmp(message->getMessageID(), "OxoMtsEsp") == 0) {
         int64 on = 0;
-        if (message->getAttributes() && message->getAttributes()->getInt("on", on) == kResultOk) {
-            std::lock_guard<std::mutex> lock(nameMutex_);
+        if (message->getAttributes() && message->getAttributes()->getInt("on", on) == kResultOk)
             mtsEsp_.SetEnabled(on != 0);
-        }
         return kResultOk;
     }
     if (message && strcmp(message->getMessageID(), "OxoProgramChangeOn") == 0) {
@@ -147,8 +145,8 @@ tresult PLUGIN_API OxoSynth2Processor::getState(IBStream *state) {
         st.theme = theme_;
         st.editorZoom = editorZoom_;
         st.otherSession = otherSession_;
-        st.mtsEsp = mtsEsp_.Enabled();
     }
+    st.mtsEsp = mtsEsp_.Enabled();
     for (int i = 0; i < s2::kParamCount; ++i) st.patch.values[i] = values_[i].load();
     st.volume = volume_.load();
     std::vector<uint8_t> blob = vst3::EncodeState(st);
@@ -173,8 +171,8 @@ tresult PLUGIN_API OxoSynth2Processor::setState(IBStream *state) {
         theme_ = st.theme;
         editorZoom_ = st.editorZoom;
         otherSession_ = st.otherSession;
-        mtsEsp_.SetEnabled(st.mtsEsp);
     }
+    mtsEsp_.SetEnabled(st.mtsEsp);
     for (int i = 0; i < s2::kParamCount; ++i) values_[i] = st.patch.values[i];
     clearDelay_ = true;
     pending_ = true;

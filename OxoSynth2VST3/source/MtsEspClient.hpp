@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cmath>
 #include <limits>
+#include <mutex>
 #include <thread>
 #include <utility>
 
@@ -16,18 +17,25 @@ public:
         if (client_) MTS_DeregisterClient(client_);
     }
 
-    // The processor serializes these control-side calls. A change waits
-    // for the active render block to release the client before replacing it.
-    bool Enabled() const { return client_ != nullptr; }
+    // Control-side calls are serialized internally. A change waits for the
+    // active render block to release the client before replacing it.
+    bool Enabled() const {
+        std::lock_guard<std::mutex> lock(controlMutex_);
+        return client_ != nullptr;
+    }
     void SetEnabled(bool on) {
-        if (on == Enabled()) return;
-        if (!on) enabled_.store(false, std::memory_order_relaxed);
-        auto *next = on ? MTS_RegisterClient() : nullptr;
-        access_.fetch_or(kControl, std::memory_order_acq_rel);
-        while (access_.load(std::memory_order_acquire) & kAudio) std::this_thread::yield();
-        auto *old = std::exchange(client_, next);
-        access_.store(kIdle, std::memory_order_release);
-        if (next) enabled_.store(true, std::memory_order_release);
+        MTSClient *old = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(controlMutex_);
+            if (on == (client_ != nullptr)) return;
+            if (!on) enabled_.store(false, std::memory_order_relaxed);
+            auto *next = on ? MTS_RegisterClient() : nullptr;
+            access_.fetch_or(kControl, std::memory_order_acq_rel);
+            while (access_.load(std::memory_order_acquire) & kAudio) std::this_thread::yield();
+            old = std::exchange(client_, next);
+            access_.store(kIdle, std::memory_order_release);
+            if (next) enabled_.store(true, std::memory_order_release);
+        }
         if (old) MTS_DeregisterClient(old);
     }
 
@@ -70,6 +78,7 @@ public:
 
 private:
     enum : unsigned { kIdle = 0, kAudio = 1, kControl = 2 };
+    mutable std::mutex controlMutex_;
     std::atomic<bool> enabled_{false};
     std::atomic<unsigned> access_{kIdle};
     MTSClient *client_ = nullptr;

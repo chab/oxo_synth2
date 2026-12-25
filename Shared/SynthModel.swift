@@ -234,9 +234,11 @@ final class SynthModel: ObservableObject {
             flash(programChange ? "program change: on" : "program change: off")
         }
     }
-    var mtsEsp: Bool? { host.mtsEsp }
+    @Published private(set) var mtsEsp: Bool?
 
     func setMtsEsp(_ on: Bool) {
+        guard mtsEsp != nil, mtsEsp != on else { return }
+        mtsEsp = on
         host.setMtsEsp(on)
         flash(on ? "mts-esp: on" : "mts-esp: off")
     }
@@ -286,6 +288,7 @@ final class SynthModel: ObservableObject {
         learnTable = (0..<Self.paramCount).map { host.midiCC($0) }
         patchName = host.patchName
         programChange = host.programChange
+        mtsEsp = host.mtsEsp
         invertWheel = host.invertWheel
         serial = host.patchSerial
         palette = ThemePalette(stateText: host.themeText) ?? ThemeStore.shared.startPalette()
@@ -345,6 +348,8 @@ final class SynthModel: ObservableObject {
         if loading != libraryLoading { libraryLoading = loading }
         let invert = host.invertWheel
         if invert != invertWheel { invertWheel = invert }
+        let mts = host.mtsEsp
+        if mts != mtsEsp { mtsEsp = mts }
         let voiceStates = host.voiceStates
         if voiceStates != voices.states { voices.states = voiceStates }
         let now = Date()

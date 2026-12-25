@@ -62,7 +62,7 @@ private:
     std::atomic<bool> programChangeOn_{false}; // menu > Program change ("OxoProgramChangeOn", settings.json)
     uint64_t sentVoices_ = 0; // last voice activity reported (kVoiceStateParamIdBase)
     s2::Synth synth_;
-    MtsEspClient mtsEsp_; // control side serialized by nameMutex_
+    MtsEspClient mtsEsp_;
     bool mtsEspConnected_ = false; // audio thread only
     // Lock-free mirror of the patch for getState/setState (UI thread); the
     // audio thread owns synth_ and picks a restored patch up via pending_.
