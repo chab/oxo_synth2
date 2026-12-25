@@ -13,15 +13,12 @@ Versions repeat across builds (upstream ships 1.1.5 build 9, then 1.1.5 build
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); there are no git
 tags, so there are no compare links.
 
-## Unreleased (on top of 1.1.10 build 20)
+## Unreleased (on top of 2.3.4 build 25)
 
 ### Features
 
-- **Editor**: add a selectable 3D rack hardware skin alongside the classic 2D panel **(fork)**
-- **Editor**: the selected theme paints the 3D hardware skin too (chassis, wood, knobs, buttons, LEDs) **(fork)**
-- **Editor**: the title-band version box opens this fork's GitHub repository **(fork)**
-- **README**: document the fork additions and collapse provenance disclaimers **(fork)**
-
+- apply selected theme to 3D hardware skin and link fork repo **(fork)**
+- **Editor**: add dual 2D/3D hardware skin **(fork)**
 - **CHANGELOG**: regenerate for 1.1.9 and the fork's unreleased work **(fork)**
 - hide filtered patches; add an all-patches view **(fork)**
 - make the browser actually read the library JSON **(fork)**
@@ -45,6 +42,10 @@ tags, so there are no compare links.
 
 ### Internal
 
+- release Tuli Synth2 2.3.4 (build 25) **(fork)**
+- document issue and PR workflow **(fork)**
+- document fork additions and set Tuli Synth2 identity **(fork)**
+- **CHANGELOG**: regenerate for 1.1.10 (build 20) **(fork)**
 - **CHANGELOG**: regenerate for 1.1.10 (build 19) **(fork)**
 - **gitignore**: agent-session state (.lore.json / .lore.md) **(fork)**
 - **README**: put the macOS / iPad-only warning at the top **(fork)**
@@ -59,23 +60,62 @@ tags, so there are no compare links.
 - **README**: tighter wording for the patch filter bullet **(fork)**
 - document the library browser's categories, stars and tags **(fork)**
 
-## [Tuli Synth2 2.3.4] - 2026-12-15 · build 25
+## [1.1.11] - 2026-12-21 · build 21
+
+_No changes._
+
+## [2.3.4] - 2026-12-15 · build 25
 
 ### Features
 
-- **Editor**: the selected theme paints the 3D rack hardware skin too (chassis, wood cheeks, knobs, buttons, LEDs) **(fork)**
-- **Editor**: the title-band version box now opens this fork's GitHub repository **(fork)**
+- apply selected theme to 3D hardware skin and link fork repo **(fork)**
 
-## [Tuli Synth2 2.3.3] - 2026-12-14 · build 24
+### Internal
+
+- document issue and PR workflow **(fork)**
+
+## [2.3.3] - 2026-12-14 · build 24
 
 ### Features
 
-- **Fork**: publish Tuli Synth2 identity separately from Oxo Synth2 (`com.oxo.music.synth2-3`, Tuli factory IDs, `Synth2.3` user folders)
-- **macOS**: package the fork as a downloadable `.pkg` / `.dmg`
+- **Editor**: add dual 2D/3D hardware skin **(fork)**
+- **CHANGELOG**: regenerate for 1.1.9 and the fork's unreleased work **(fork)**
+- hide filtered patches; add an all-patches view **(fork)**
+- make the browser actually read the library JSON **(fork)**
+- scale the editor geometrically (crisp text at any UI size) **(fork)**
+- find duplicate patches **(fork)**
+- colour patches in the browser **(fork)**
+- add random patch selection **(fork)**
+- stream the library scan into the browser **(fork)**
+- derive the AUv2 AudioComponents version from MARKETING_VERSION **(fork)**
+- measure what tagging costs a first scan **(fork)**
+- **Browser**: filter by type and star, edit a patch's tags **(fork)**
+- categories, favourites and tags in the patch library **(fork)**
+- patch categories, favourites and tags in the engine core **(fork)**
 
 ### Fixes
 
-- **macOS installer**: keep AppleDouble sidecars out of generated package payloads
+- **Shared/SynthModel**: fix the merge's duplicate ImportOutcome **(fork)**
+- **build_vst3.sh**: --global install, exFAT code-seal fixes, moduleinfo guard **(fork)**
+- note the install's symlink fix in the build notes **(fork)**
+- report preset imports instead of failing silently **(fork)**
+
+### Internal
+
+- **CHANGELOG**: regenerate for 1.1.10 (build 20) **(fork)**
+- **CHANGELOG**: regenerate for 1.1.10 (build 19) **(fork)**
+- **gitignore**: agent-session state (.lore.json / .lore.md) **(fork)**
+- **README**: put the macOS / iPad-only warning at the top **(fork)**
+- **README**: credit the upstream author, and describe the fork's additions as UX **(fork)**
+- **README**: pictures for the fork's additions **(fork)**
+- **AGENTS.md**: the desktop browser is upstream's, not the fork's **(fork)**
+- **README**: a section on what this fork adds over upstream **(fork)**
+- **AGENTS.md**: note the Canvas widget vocabulary and its scaling rules **(fork)**
+- install the AUv2 with a real DSP bundle, not a build-tree symlink **(fork)**
+- document the library payload's typing and the import destination **(fork)**
+- keep the build script from choking on its own log **(fork)**
+- **README**: tighter wording for the patch filter bullet **(fork)**
+- document the library browser's categories, stars and tags **(fork)**
 
 ## [1.1.10] - 2026-12-03 · build 20
 
