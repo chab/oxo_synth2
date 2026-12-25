@@ -85,6 +85,8 @@ typedef struct OxoSynth2Hooks {
     // the user's resizes only, never on a size the host imposes.
     int32_t (*editorZoom)(void *ctx);
     void (*setEditorZoom)(void *ctx, int32_t zoom);
+    int32_t (*mtsEsp)(void *ctx); // -1 = unavailable, 0 = off, 1 = on for this instance
+    void (*setMtsEsp)(void *ctx, int32_t on);
 } OxoSynth2Hooks;
 
 // Asks the host for a new editor width (the height follows the aspect):

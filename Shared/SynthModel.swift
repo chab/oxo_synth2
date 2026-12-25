@@ -78,9 +78,16 @@ public protocol SynthHost: AnyObject {
     /// Menu > Program change: MIDI program changes played (true) or
     /// ignored; a per-user preference, saved by the wrapper.
     var programChange: Bool { get set }
+    var mtsEsp: Bool? { get }
+    func setMtsEsp(_ on: Bool)
     /// Menu > Invert mouse wheel (mac only): value wheels turn the other
     /// way; a per-user preference shared by every instance.
     var invertWheel: Bool { get set }
+}
+
+public extension SynthHost {
+    var mtsEsp: Bool? { nil }
+    func setMtsEsp(_ on: Bool) {}
 }
 
 /// The voice grid's feed, apart from SynthModel so a 30 Hz change only
@@ -227,6 +234,15 @@ final class SynthModel: ObservableObject {
             flash(programChange ? "program change: on" : "program change: off")
         }
     }
+    @Published private(set) var mtsEsp: Bool?
+
+    func setMtsEsp(_ on: Bool) {
+        guard mtsEsp != nil, mtsEsp != on else { return }
+        mtsEsp = on
+        host.setMtsEsp(on)
+        flash(on ? "mts-esp: on" : "mts-esp: off")
+    }
+
     /// Menu > Invert mouse wheel (checkmark): knobs, buttons and displays
     /// turn the other way (on top of `deviceDeltaY`, for what macOS does
     /// not report: wheel reversers, VMs); scrolled lists are not affected.
@@ -272,6 +288,7 @@ final class SynthModel: ObservableObject {
         learnTable = (0..<Self.paramCount).map { host.midiCC($0) }
         patchName = host.patchName
         programChange = host.programChange
+        mtsEsp = host.mtsEsp
         invertWheel = host.invertWheel
         serial = host.patchSerial
         palette = ThemePalette(stateText: host.themeText) ?? ThemeStore.shared.startPalette()
@@ -331,6 +348,8 @@ final class SynthModel: ObservableObject {
         if loading != libraryLoading { libraryLoading = loading }
         let invert = host.invertWheel
         if invert != invertWheel { invertWheel = invert }
+        let mts = host.mtsEsp
+        if mts != mtsEsp { mtsEsp = mts }
         let voiceStates = host.voiceStates
         if voiceStates != voices.states { voices.states = voiceStates }
         let now = Date()

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "MtsEspClient.hpp"
 #include "EngineCore/PatchLibrary.hpp"
 #include "EngineCore/ProgramChange.hpp"
 #include "EngineCore/Sy1Codec.hpp"
@@ -61,6 +62,8 @@ private:
     std::atomic<bool> programChangeOn_{false}; // menu > Program change ("OxoProgramChangeOn", settings.json)
     uint64_t sentVoices_ = 0; // last voice activity reported (kVoiceStateParamIdBase)
     s2::Synth synth_;
+    MtsEspClient mtsEsp_;
+    bool mtsEspConnected_ = false; // audio thread only
     // Lock-free mirror of the patch for getState/setState (UI thread); the
     // audio thread owns synth_ and picks a restored patch up via pending_.
     std::array<std::atomic<int32_t>, s2::kParamCount> values_;

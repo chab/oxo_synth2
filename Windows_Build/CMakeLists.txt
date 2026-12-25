@@ -69,6 +69,7 @@ smtg_add_vst3plugin(OxoSynth2VST3
     SOURCES_LIST
         "${OXO_SRC}/OxoSynth2CIDs.h"
         "${OXO_SRC}/OxoSynth2Processor.cpp"
+        "${OXO_ROOT}/third_party/MTS-ESP/libMTSClient.cpp"
         "${OXO_SRC}/OxoSynth2Processor.h"
         "${OXO_SRC}/OxoSynth2Controller.cpp"
         "${OXO_SRC}/OxoSynth2Controller.h"

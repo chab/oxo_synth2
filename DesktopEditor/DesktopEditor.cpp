@@ -2339,6 +2339,8 @@ void DesktopEditor::showMainMenu(int x,int y) {
     AppendMenuW(menu,MF_STRING,13,midiLearn_?L"Exit MIDI Learn":L"MIDI Learn");
     const bool programChange=hooks_.programChange && hooks_.programChange(hooks_.ctx)!=0;
     AppendMenuW(menu,MF_STRING|(programChange?MF_CHECKED:0),17,L"Program change");
+    const int mtsEsp=hooks_.mtsEsp ? hooks_.mtsEsp(hooks_.ctx) : -1;
+    if(mtsEsp>=0) AppendMenuW(menu,MF_STRING|(mtsEsp?MF_CHECKED:0),19,L"MTS-ESP");
     AppendMenuW(menu,MF_STRING,14,L"All notes off");
     HMENU sizeMenu=CreatePopupMenu(),themeMenu=CreatePopupMenu();
     appendSizes(sizeMenu,L"");
@@ -2355,7 +2357,7 @@ void DesktopEditor::showMainMenu(int x,int y) {
         AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
         AppendMenuW(menu,MF_STRING|(updateCheck_.Running()?MF_GRAYED:0),16,L"Check for updates...");
     }
-    popupMenu(menu,x,y,[this,programChange,invertWheel,picks](int selected) {
+    popupMenu(menu,x,y,[this,programChange,mtsEsp,invertWheel,picks](int selected) {
         switch(selected) {
             case 10:
                 if(hooks_.initializePatch)hooks_.initializePatch(hooks_.ctx);
@@ -2368,6 +2370,12 @@ void DesktopEditor::showMainMenu(int x,int y) {
                 if(hooks_.setProgramChange) {
                     hooks_.setProgramChange(hooks_.ctx,programChange?0:1);
                     flash(programChange?L"program change: off":L"program change: on");
+                }
+                break;
+            case 19:
+                if(hooks_.setMtsEsp && mtsEsp>=0) {
+                    hooks_.setMtsEsp(hooks_.ctx,mtsEsp?0:1);
+                    flash(mtsEsp?L"mts-esp: off":L"mts-esp: on");
                 }
                 break;
             case 15: showThemeEditor();break;

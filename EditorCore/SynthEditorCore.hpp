@@ -53,6 +53,8 @@ public:
     // ignores program changes; the setter also saves the preference.
     virtual bool ProgramChangeOn() { return false; }
     virtual void SetProgramChangeOn(bool) {}
+    virtual int32_t MtsEsp() const { return -1; } // desktop only
+    virtual void SetMtsEsp(bool) {}
 
     // ---- shared ----
     // `factory` = the read-only factory bank in the plugin bundle, `build` =
@@ -324,6 +326,8 @@ public:
             C(c)->editorZoom_ = zoom;
             C(c)->EditorZoomChanged(zoom);
         };
+        h.mtsEsp = [](void *c) { return C(c)->MtsEsp(); };
+        h.setMtsEsp = [](void *c, int32_t on) { C(c)->SetMtsEsp(on != 0); };
         return h;
     }
 

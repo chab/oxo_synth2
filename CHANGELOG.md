@@ -1,5 +1,8 @@
 # Oxo Synth2 release notes
 
+## 1.1.12 (22) — 2026-12-25
+- Mac/Win/Linux: opt-in MTS-ESP microtuning support (menu > MTS-ESP, off by default, saved per instance)
+
 ## 1.1.11 (21) — 2026-12-21
 - iPad: GarageBand now shows the fullscreen/expand button for the AUv3
 

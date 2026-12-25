@@ -111,6 +111,9 @@ struct BottomBar: View {
             Divider()
             Button(model.learnActive ? "Exit MIDI Learn" : "MIDI Learn") { model.toggleLearn() }
             Toggle("Program change", isOn: $model.programChange)
+            if model.mtsEsp != nil {
+                Toggle("MTS-ESP", isOn: Binding(get: { model.mtsEsp ?? false }, set: model.setMtsEsp))
+            }
             Button("All notes off") { model.allNotesOff() }
             Divider()
             // = the logo menu's two columns (sizes: only where the editor

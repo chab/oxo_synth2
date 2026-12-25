@@ -22,6 +22,7 @@ OxoSynth2Processor::OxoSynth2Processor() {
     setControllerClass(kOxoSynth2ControllerUID);
     const s2::MidiLearnTable learned = storage::LoadMidiLearn();
     programChangeOn_ = storage::LoadProgramChange();
+    mtsEsp_.SetEnabled(storage::LoadMtsEsp());
     // A fresh instance plays the library's first patch (Synth1: program 001
     // of the first bank); a session's setState replaces it.
     s2::Sy1Patch patch;
@@ -41,7 +42,7 @@ tresult PLUGIN_API OxoSynth2Processor::initialize(FUnknown *context) {
     tresult result = AudioEffect::initialize(context);
     if (result != kResultOk) return result;
     addAudioOutput(STR16("Stereo Out"), Vst::SpeakerArr::kStereo);
-    addEventInput(STR16("MIDI In"), 1);
+    addEventInput(STR16("MIDI In"), 16);
     return kResultOk;
 }
 
@@ -109,6 +110,12 @@ tresult PLUGIN_API OxoSynth2Processor::notify(Vst::IMessage *message) {
         }
         return kResultOk;
     }
+    if (message && strcmp(message->getMessageID(), "OxoMtsEsp") == 0) {
+        int64 on = 0;
+        if (message->getAttributes() && message->getAttributes()->getInt("on", on) == kResultOk)
+            mtsEsp_.SetEnabled(on != 0);
+        return kResultOk;
+    }
     if (message && strcmp(message->getMessageID(), "OxoProgramChangeOn") == 0) {
         int64 on = 0;
         if (message->getAttributes() && message->getAttributes()->getInt("on", on) == kResultOk) programChangeOn_ = on != 0;
@@ -139,6 +146,7 @@ tresult PLUGIN_API OxoSynth2Processor::getState(IBStream *state) {
         st.editorZoom = editorZoom_;
         st.otherSession = otherSession_;
     }
+    st.mtsEsp = mtsEsp_.Enabled();
     for (int i = 0; i < s2::kParamCount; ++i) st.patch.values[i] = values_[i].load();
     st.volume = volume_.load();
     std::vector<uint8_t> blob = vst3::EncodeState(st);
@@ -153,7 +161,7 @@ tresult PLUGIN_API OxoSynth2Processor::setState(IBStream *state) {
     for (int32 read = 0; state->read(chunk, sizeof chunk, &read) == kResultOk && read > 0;)
         blob.insert(blob.end(), chunk, chunk + read);
     vst3::PluginState st;
-    if (!vst3::DecodeState(blob.data(), blob.size(), st)) return kResultFalse;
+    if (!vst3::DecodeState(blob.data(), blob.size(), st, /*readMtsEsp=*/true)) return kResultFalse;
     volume_ = st.volume;
     {
         std::lock_guard<std::mutex> lock(nameMutex_);
@@ -164,6 +172,7 @@ tresult PLUGIN_API OxoSynth2Processor::setState(IBStream *state) {
         editorZoom_ = st.editorZoom;
         otherSession_ = st.otherSession;
     }
+    mtsEsp_.SetEnabled(st.mtsEsp);
     for (int i = 0; i < s2::kParamCount; ++i) values_[i] = st.patch.values[i];
     clearDelay_ = true;
     pending_ = true;
@@ -237,6 +246,14 @@ void OxoSynth2Processor::applyProgram(int program, int32 offset, Vst::IParameter
 }
 
 tresult PLUGIN_API OxoSynth2Processor::process(Vst::ProcessData &data) {
+    const MtsEspClient::Block tuningBlock(mtsEsp_);
+    const bool tuningConnected = tuningBlock.Connected();
+    if (tuningConnected != mtsEspConnected_) {
+        mtsEspConnected_ = tuningConnected;
+        synth_.SetNoteTuning(tuningConnected ? &mtsEsp_ : nullptr,
+                             tuningConnected ? MtsEspClient::Pitch : nullptr);
+        if (!tuningConnected) synth_.ResetVoiceTuning();
+    }
     using Point = TimedInput;
     if (panic_.exchange(false)) synth_.Panic();
     if (clearDelay_.exchange(false)) { // a patch load, before its parameter edits
@@ -296,9 +313,10 @@ tresult PLUGIN_API OxoSynth2Processor::process(Vst::ProcessData &data) {
         if (p.kind == 0) {
             applyParameter(p.id, p.value, at, data.outputParameterChanges);
         } else if (p.event.type == Vst::Event::kNoteOnEvent) {
-            synth_.NoteOn(p.event.noteOn.pitch, std::clamp(int(std::lround(p.event.noteOn.velocity * 127.f)), 1, 127));
+            const auto &note = p.event.noteOn;
+            synth_.NoteOn(note.pitch, std::clamp(int(std::lround(note.velocity * 127.f)), 1, 127), note.channel);
         } else if (p.event.type == Vst::Event::kNoteOffEvent) {
-            synth_.NoteOff(p.event.noteOff.pitch);
+            synth_.NoteOff(p.event.noteOff.pitch, p.event.noteOff.channel);
         }
     }
     if (pos < data.numSamples) synth_.Render(left + pos, right + pos, data.numSamples - pos);

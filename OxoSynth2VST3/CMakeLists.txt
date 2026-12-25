@@ -93,6 +93,7 @@ smtg_add_vst3plugin(OxoSynth2VST3
     ../EditorCore/Storage.hpp
     source/OxoSynth2Processor.h
     source/OxoSynth2Processor.cpp
+    ../third_party/MTS-ESP/libMTSClient.cpp
     source/OxoSynth2Controller.h
     source/OxoSynth2Controller.cpp
     source/OxoSynth2Entry.cpp

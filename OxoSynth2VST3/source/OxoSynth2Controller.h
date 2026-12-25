@@ -52,6 +52,8 @@ public:
     bool ProgramBankChanged(const s2::ProgramBankValues &values) override;
     bool ProgramChangeOn() override { return programChangeOn_; }
     void SetProgramChangeOn(bool on) override;
+    int32_t MtsEsp() const override { return mtsEsp_; }
+    void SetMtsEsp(bool on) override;
 
     OBJ_METHODS(OxoSynth2Controller, EditControllerEx1)
     DEFINE_INTERFACES
@@ -62,6 +64,7 @@ public:
 private:
     s2::MidiLearnTable learnCc_{};
     bool programChangeOn_ = false; // menu > Program change (per-user preference)
+    bool mtsEsp_ = false; // per instance, seeded from settings.json
 };
 
 } // namespace oxo

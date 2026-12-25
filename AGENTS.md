@@ -107,6 +107,12 @@ by CMake (major*65536 + minor*256 + patch, 65536 = 1.0); the iPad plist
   `EngineCoreTests/ThemesTests.cpp` PARSES the Swift file, so a key or a
   factory theme changed on one side only fails the tests).
 - `EngineCoreTests/` — `make -C EngineCoreTests test`.
+- Desktop MTS-ESP uses the note and channel from `EngineCore/Synth.hpp`.
+  `OxoSynth2VST3/source/MtsEspClient.hpp` manages the client and queries tuning
+  during render. The menu toggle saves `mtsEsp` in settings.json for new
+  instances. State restore reads `oxo.mtsEsp=1` from the v4 session and leaves
+  the preference alone. ODDSound's vendored client in
+  `third_party/MTS-ESP` is from `f214739b8832e7f297cb9970d0c0efbf783f1462`.
 - `OxoSynth2VST3/` — processor / controller / entry / editor view, CMake
   (SDK + AUv2 wrapper with the auwrapper.mm patches, Swift
   static lib `OxoSynth2Editor`, links zlib).

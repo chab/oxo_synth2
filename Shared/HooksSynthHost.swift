@@ -59,6 +59,11 @@ final class HooksSynthHost: SynthHost {
         get { h.programChange(h.ctx) != 0 }
         set { h.setProgramChange(h.ctx, newValue ? 1 : 0) }
     }
+    var mtsEsp: Bool? {
+        let value = h.mtsEsp(h.ctx)
+        return value < 0 ? nil : value != 0
+    }
+    func setMtsEsp(_ on: Bool) { h.setMtsEsp(h.ctx, on ? 1 : 0) }
     var invertWheel: Bool {
         get { h.invertWheel(h.ctx) != 0 }
         set { h.setInvertWheel(h.ctx, newValue ? 1 : 0) }
