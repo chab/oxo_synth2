@@ -30,12 +30,6 @@ Official builds are published on the Oxo Music website:
 
 Thanks to [sl23](https://github.com/sl2365) for the Windows version and [Eufex](https://github.com/eufex) for the Linux version.
 
-## MTS-ESP
-
-On desktop, enable **Menu → MTS-ESP** to follow a running MTS-ESP source. Synth2 uses the note's incoming MIDI channel for tuning, including arpeggiator output. Without a source, notes use 12-tone equal temperament.
-
-The toggle starts off on fresh installs. Changing it sets the default for new instances. DAW projects save it per instance and older projects open with it off.
-
 ## Relationship to Synth1
 
 Synth2 is an independent recreation of Synth1 by Daichi Laboratory. It is
@@ -51,6 +45,12 @@ Synth1 is a trademark/work of its respective owner. Patches (`.sy1`) are
 loaded for compatibility only; no Synth1 banks are distributed.
 
 > Dear Daichi, if you're reading this: I hope you're well. I'm not trying to take over your project; I'd just love to keep Synth1 patches playable on modern computers. Please [contact me](https://oxo-music.com/support/): if you'd rather this project didn't exist, I'll take it down. Above all, I would love to see YOUR original code released under an open-source license. I'd be happy to maintain it if you're open to it.
+
+## MTS-ESP
+
+On desktop, enable **Menu → MTS-ESP** to follow a running MTS-ESP source. Synth2 uses the note's incoming MIDI channel for tuning, including arpeggiator output. Without a source, notes use 12-tone equal temperament.
+
+The toggle starts off on fresh installs. Changing it sets the default for new instances. DAW projects save it per instance and older projects open with it off.
 
 ## Building
 
