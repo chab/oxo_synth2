@@ -93,6 +93,10 @@ public:
         tuningContext_ = context;
         noteTuning_ = tuning;
     }
+    void ResetVoiceTuning() {
+        for (Voice &v : voices_)
+            if (v.Active()) v.Retune(double(v.Note() / kMidiChannels));
+    }
 
     void NoteOn(int key, int velocity, int channel = 0) {
         if (velocity <= 0) return NoteOff(key, channel);
@@ -130,7 +134,7 @@ public:
     void SetSustain(bool down) {
         if (sustain_ == down) return;
         sustain_ = down;
-        if (down) return;
+        if (down || sustained_.none()) return;
         for (int k = 0; k < kNoteIds; ++k)
             if (sustained_[k]) {
                 sustained_[k] = false;
@@ -167,8 +171,9 @@ private:
             for (Voice &v : voices_)
                 if (v.Active() && v.Gate()) v.Release();
             heldCount_ = 0;
-            for (int k = 0; k < kNoteIds; ++k)
-                if (keyDown_[k] || sustained_[k]) ArpNoteOn(k, keyVelocity_[k]);
+            if (keyDown_.any() || sustained_.any())
+                for (int k = 0; k < kNoteIds; ++k)
+                    if (keyDown_[k] || sustained_[k]) ArpNoteOn(k, keyVelocity_[k]);
             return;
         }
         int keys[32];

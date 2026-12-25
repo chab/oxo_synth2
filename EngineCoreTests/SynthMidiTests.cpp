@@ -111,6 +111,35 @@ OXO_TEST(ArpeggiatedNotesKeepTheirChannelForTuning) {
     }
 }
 
+OXO_TEST(ResetVoiceTuningReturnsSustainedVoiceToEqualTemperament) {
+    auto countCrossings = [](Synth &s) {
+        std::vector<float> l(4800), r(4800);
+        s.Render(l.data(), r.data(), int(l.size()));
+        int n = 0;
+        for (size_t i = 1; i < l.size(); ++i)
+            if (l[i - 1] <= 0.f && l[i] > 0.f) ++n;
+        return n;
+    };
+    Synth s;
+    s.SetSampleRate(48000);
+    s.SetParam(kOsc1Shape, 0); // sine
+    s.SetParam(kOscMix, 0);
+    s.SetParam(kFilterFreq, 127);
+    s.SetParam(kFilterRes, 0);
+    s.SetParam(kAmpAttack, 0);
+    s.SetParam(kAmpSustain, 127);
+    s.SetNoteTuning(nullptr, [](void *, int note, int, bool) { return note + 12.0; });
+    s.NoteOn(69, 100); // A4 retuned +12 -> A5 (880 Hz)
+    Run(s, 512);
+    const int retuned = countCrossings(s);
+    s.SetNoteTuning(nullptr, nullptr);
+    s.ResetVoiceTuning();
+    Run(s, 512);
+    const int restored = countCrossings(s);
+    OXO_EXPECT(retuned > 80 && retuned < 96);   // ~88 cycles in 0.1 s
+    OXO_EXPECT(restored > 40 && restored < 48); // ~44 cycles in 0.1 s
+}
+
 OXO_TEST(SustainPedalReleasesOnAllNotesOff) {
     Synth s;
     s.ControlChange(64, 127);

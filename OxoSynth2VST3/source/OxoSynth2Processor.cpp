@@ -23,7 +23,6 @@ OxoSynth2Processor::OxoSynth2Processor() {
     const s2::MidiLearnTable learned = storage::LoadMidiLearn();
     programChangeOn_ = storage::LoadProgramChange();
     mtsEsp_.SetEnabled(storage::LoadMtsEsp());
-    synth_.SetNoteTuning(&mtsEsp_, MtsEspClient::Pitch);
     // A fresh instance plays the library's first patch (Synth1: program 001
     // of the first bank); a session's setState replaces it.
     s2::Sy1Patch patch;
@@ -250,6 +249,13 @@ void OxoSynth2Processor::applyProgram(int program, int32 offset, Vst::IParameter
 
 tresult PLUGIN_API OxoSynth2Processor::process(Vst::ProcessData &data) {
     const MtsEspClient::Block tuningBlock(mtsEsp_);
+    const bool tuningConnected = tuningBlock.Connected();
+    if (tuningConnected != mtsEspConnected_) {
+        mtsEspConnected_ = tuningConnected;
+        synth_.SetNoteTuning(tuningConnected ? &mtsEsp_ : nullptr,
+                             tuningConnected ? MtsEspClient::Pitch : nullptr);
+        if (!tuningConnected) synth_.ResetVoiceTuning();
+    }
     using Point = TimedInput;
     if (panic_.exchange(false)) synth_.Panic();
     if (clearDelay_.exchange(false)) { // a patch load, before its parameter edits
