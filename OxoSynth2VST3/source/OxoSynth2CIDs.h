@@ -35,5 +35,10 @@ inline constexpr double kVoiceStateScale = 65535.0;
 inline constexpr Steinberg::Vst::ParamID kProgramParamId = 1400; // also the program list ID
 inline constexpr Steinberg::Vst::ParamID kProgramTokenParamId = 1401;
 inline constexpr double kProgramTokenScale = double(1 << 20);
+// Learned previous / next patch action: hidden read-only token, the packed
+// s2::LibrarySwitchToken (24 bits), exact even through a float (hosts like
+// Carla store normalized parameter values as float).
+inline constexpr Steinberg::Vst::ParamID kPatchNavTokenParamId = 1402;
+inline constexpr double kPatchNavTokenScale = double(1 << 24);
 
 } // namespace oxo

@@ -184,6 +184,11 @@ final class SynthModel: ObservableObject {
     static let volumeID = 99
     /// Everything polled into `values`: the patch + the volume.
     static let hostParamCount = 100
+    /// MIDI-learn targets after the 99 patch parameters: the volume (99)
+    /// and the previous / next patch actions (EngineCore/MidiLearn.hpp).
+    static let prevPatchID = 100
+    static let nextPatchID = 101
+    static let learnCount = 102
 
     @Published private(set) var values: [Int]
     @Published private(set) var patchName: String
@@ -285,7 +290,7 @@ final class SynthModel: ObservableObject {
     init(host: SynthHost) {
         self.host = host
         values = (0..<Self.hostParamCount).map { host.value($0) }
-        learnTable = (0..<Self.paramCount).map { host.midiCC($0) }
+        learnTable = (0..<Self.learnCount).map { host.midiCC($0) }
         patchName = host.patchName
         programChange = host.programChange
         mtsEsp = host.mtsEsp
@@ -478,7 +483,7 @@ final class SynthModel: ObservableObject {
             exitLearn()
         } else {
             showBrowser = false
-            learnTable = (0..<Self.paramCount).map { host.midiCC($0) }
+            learnTable = (0..<Self.learnCount).map { host.midiCC($0) }
             learnActive = true
             learnSelection = nil
         }

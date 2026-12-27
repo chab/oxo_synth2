@@ -739,6 +739,8 @@ void DesktopEditor::buildLearnRects() {
         const RectF was=r;
         RectF::Union(r,was,own);
     }
+    // The < > arrows are chrome, not panel controls (Swift: PanelButton.learnable).
+    for(int i=0;i<2;i++) learnRects_[size_t(s2::kPrevPatchLearnId+i)]=chromeRect(3+i);
     for(int id=0;id<kLearnCount;id++) {
         RectF& r=learnRects_[size_t(id)];
         if(r.Width<=0) continue;
@@ -2053,21 +2055,8 @@ void DesktopEditor::mouseDown(float x,float y,bool doubleClick) {
         return;
     }
     if(midiLearn_ && x>=558.f && x<744.f && y>=488.f && y<512.f) {setLearn(false);return;}
-    if(y>=484 && y<=554) {
-        if(x>=492 && x<542) {
-            // write again while the write dialog is open = its Write (save
-            // in place: click, click)
-            if(y<518) {if(browser_ && writing_) commitWrite(); else openBrowser(true);return;}
-            POINT p;GetCursorPos(&p);showMainMenu(p.x,p.y);return;
-        }
-        if(x>=420 && x<473 && y<520) {stepPatch(x<448?-1:1);return;}
-        if(x>=50 && x<482) {browser_?closeBrowser():openBrowser(false);return;}
-    }
-    if(y<32 && x<100) {
-        POINT p;GetCursorPos(&p);showThemeMenu(p.x,p.y);return;
-    }
     // Learn mode: a hotspot takes the click (the controls under it stop
-    // taking input); the others (volume, ctrl src / assign menus) still work.
+    // taking input); the others (write, menu, ctrl src / assign) still work.
     if(const int id=midiLearn_ ? learnHit(x,y) : -1; id>=0) {
         // A double click clears its CC; the control stays armed (the
         // first click of the pair armed it), like the mac / iPad editor.
@@ -2081,6 +2070,19 @@ void DesktopEditor::mouseDown(float x,float y,bool doubleClick) {
             invalidate(learnRects_[size_t(id)]);
         }
         return;
+    }
+    if(y>=484 && y<=554) {
+        if(x>=492 && x<542) {
+            // write again while the write dialog is open = its Write (save
+            // in place: click, click)
+            if(y<518) {if(browser_ && writing_) commitWrite(); else openBrowser(true);return;}
+            POINT p;GetCursorPos(&p);showMainMenu(p.x,p.y);return;
+        }
+        if(x>=420 && x<473 && y<520) {stepPatch(x<448?-1:1);return;}
+        if(x>=50 && x<482) {browser_?closeBrowser():openBrowser(false);return;}
+    }
+    if(y<32 && x<100) {
+        POINT p;GetCursorPos(&p);showThemeMenu(p.x,p.y);return;
     }
     for(auto it=controls_.rbegin();it!=controls_.rend();++it) {
         const auto& c=*it;

@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <functional>
 #include "EditorCore/Themes.hpp"
+#include "EngineCore/MidiLearn.hpp"
 #if defined(_WIN32)
 #include <windows.h>
 #include <objidl.h>
@@ -280,8 +281,8 @@ private:
     bool midiLearn_ = false;
     int learnTarget_ = -1;
     // MIDI learn hotspots (SynthControls' .learnable): one per patch param,
-    // around all its controls; empty = not learnable.
-    static constexpr int kLearnCount = 99; // patch params (SynthModel.paramCount)
+    // the volume and the previous / next patch arrows; empty = not learnable.
+    static constexpr int kLearnCount = s2::kMidiLearnCount;
     std::array<Gdiplus::RectF, kLearnCount> learnRects_{};
     std::vector<int> learnOrder_;          // learnable ids, larger hotspots first
     std::array<int, kLearnCount> learnCC_{}; // learned CC per param (0 = none), read on entering learn

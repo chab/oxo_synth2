@@ -27,10 +27,8 @@ public:
     Synth2Instance(const std::string &libraryRoot, const std::string &factoryRoot, const std::string &build) {
         const s2::MidiLearnTable learned = storage::LoadMidiLearn();
         programChangeOn_ = storage::LoadProgramChange();
-        for (int i = 0; i < s2::kParamCount; ++i) {
-            values_[size_t(i)] = s2::kParams[size_t(i)].def;
-            learnCc_[size_t(i)] = learned[size_t(i)];
-        }
+        for (int i = 0; i < s2::kParamCount; ++i) values_[size_t(i)] = s2::kParams[size_t(i)].def;
+        for (int i = 0; i < s2::kMidiLearnCount; ++i) learnCc_[size_t(i)] = learned[size_t(i)];
         dirty_[0] = dirty_[1] = ~uint64_t(0);
         ConfigureLibrary(libraryRoot, factoryRoot, build);
         // A fresh instance plays the library's first patch (Synth1: program
@@ -41,6 +39,7 @@ public:
             for (int i = 0; i < s2::kParamCount; ++i) values_[size_t(i)] = s2::ClampValue(i, patch.values[size_t(i)]);
             RestoredPatch(patch.name, patch.color, where);
         }
+        SyncProgramLibrary(); // learned previous / next patch from a saved table (also without the editor)
     }
 
     void SetEditCallback(void *ctx, EditCallback cb) {
@@ -63,13 +62,14 @@ public:
     void EndEdit(int id) override {
         if (edit_) edit_(editCtx_, id, 0, 2);
     }
-    int32_t MidiCC(int id) override { return id >= 0 && id < s2::kParamCount ? learnCc_[size_t(id)].load() : 0; }
+    int32_t MidiCC(int id) override { return id >= 0 && id < s2::kMidiLearnCount ? learnCc_[size_t(id)].load() : 0; }
     void SetMidiCC(int id, int32_t cc) override {
         if (!s2::IsLearnable(id) || (cc != 0 && !s2::IsLearnableCC(cc))) return;
         learnCc_[size_t(id)] = cc;
         s2::MidiLearnTable t{};
-        for (int i = 0; i < s2::kParamCount; ++i) t[size_t(i)] = learnCc_[size_t(i)];
+        for (int i = 0; i < s2::kMidiLearnCount; ++i) t[size_t(i)] = learnCc_[size_t(i)];
         storage::SaveMidiLearn(t);
+        SyncProgramLibrary();
     }
     int32_t LastCC() override { return lastCc_.load(std::memory_order_relaxed); }
     uint64_t VoiceStates() override { return voices_.load(std::memory_order_relaxed); }
@@ -79,18 +79,32 @@ public:
         programs_.Publish(std::make_unique<s2::ProgramBankValues>(values));
         return true;
     }
+    void ProgramLibraryChanged(const s2::ProgramLibraryValues &library) override {
+        programLibrary_.Publish(std::make_unique<s2::ProgramLibraryValues>(library));
+    }
+    void ProgramPositionChanged(const s2::ProgramPosition &position) override {
+        programPosition_.store(s2::PackProgramPosition(position.bank, position.slot), std::memory_order_release);
+    }
     bool ProgramChangeOn() override { return programChangeOn_.load(std::memory_order_relaxed); }
     void SetProgramChangeOn(bool on) override {
         if (on == ProgramChangeOn()) return;
         programChangeOn_.store(on, std::memory_order_relaxed);
         storage::SaveProgramChange(on);
     }
-    // The render switched program (MIDI program change): follow it.
+    // The render switched program (MIDI program change) or stepped to
+    // another library patch (learned previous / next): follow it.
     void PollProgramChange() override {
         const int32_t token = programToken_.load(std::memory_order_acquire);
-        if (token == seenProgramToken_) return;
-        seenProgramToken_ = token;
-        AdoptProgramChange(token & 127);
+        if (token != seenProgramToken_) {
+            seenProgramToken_ = token;
+            AdoptProgramChange(token & 127);
+        }
+        const uint64_t nav = patchNavToken_.load(std::memory_order_acquire);
+        if (nav != seenPatchNavToken_) {
+            seenPatchNavToken_ = nav;
+            const s2::LibrarySwitchToken t = s2::UnpackLibrarySwitchToken(nav);
+            AdoptLibraryProgram(t.bank, t.slot);
+        }
     }
 
     // Parameter tree observer / UI edit / state restore (any non-audio thread).
@@ -192,18 +206,47 @@ public:
 
 private:
     // MIDI learn (Oxo Simple's model, same as the VST3 processor): a learned
-    // CC drives its parameters; every CC bumps the "a CC arrived" token.
+    // CC drives its parameters; an action target steps on the rising edge;
+    // every CC bumps the "a CC arrived" token.
     void ControlChange(int cc, int value) {
         synth_.ControlChange(cc, value);
         if (cc == 0) return;
-        for (int p = 0; p < s2::kParamCount; ++p) {
+        const bool rising = s2::IsRisingEdge(lastCcValue_[size_t(cc)], value);
+        lastCcValue_[size_t(cc)] = uint8_t(value);
+        for (int p = 0; p < s2::kMidiLearnCount; ++p) {
             if (learnCc_[size_t(p)].load(std::memory_order_relaxed) != cc) continue;
+            if (s2::IsLearnableAction(p)) {
+                if (rising) LibraryStep(p == s2::kNextPatchLearnId ? 1 : -1);
+                continue;
+            }
             const int32_t native = s2::ScaledValueForCC(p, value);
+            if (p == s2::kVolumeParamId) {
+                volume_.store(native, std::memory_order_relaxed);
+                synth_.SetVolume(native);
+                continue;
+            }
             values_[size_t(p)].store(native, std::memory_order_relaxed);
             synth_.SetParam(p, native);
         }
         ccCounter_ = (ccCounter_ + 1) & 0x1FFF;
         lastCc_.store(int32_t((ccCounter_ << 7) | uint32_t(cc)), std::memory_order_relaxed);
+    }
+
+    // Learned previous / next patch: step through the library snapshot.
+    void LibraryStep(int direction) {
+        const s2::ProgramLibraryValues *lib = programLibrary_.Current();
+        if (!lib || lib->entries.empty()) return;
+        const s2::ProgramPosition pos =
+            s2::UnpackProgramPosition(programPosition_.load(std::memory_order_acquire));
+        const int idx = s2::StepProgramIndex(*lib, pos.bank, pos.slot, direction);
+        if (idx < 0) return;
+        const s2::ProgramLibraryEntry &e = lib->entries[size_t(idx)];
+        const s2::PatchValues *v = s2::SwitchProgramValues(synth_, &e.values);
+        if (!v) return;
+        for (int p = 0; p < s2::kParamCount; ++p) values_[size_t(p)].store((*v)[size_t(p)], std::memory_order_relaxed);
+        programPosition_.store(s2::PackProgramPosition(e.bank, e.slot), std::memory_order_release);
+        programCounter_ = (programCounter_ + 1) & 0x1FFF;
+        patchNavToken_.store(s2::PackLibrarySwitchToken(programCounter_, e.bank, e.slot), std::memory_order_release);
     }
 
     // MIDI program change: that slot of the current bank (EngineCore/
@@ -215,12 +258,16 @@ private:
         for (int p = 0; p < s2::kParamCount; ++p) values_[size_t(p)].store((*v)[size_t(p)], std::memory_order_relaxed);
         programCounter_ = (programCounter_ + 1) & 0x1FFF;
         programToken_.store(int32_t((programCounter_ << 7) | uint32_t(program)), std::memory_order_release);
+        const s2::ProgramPosition pos =
+            s2::UnpackProgramPosition(programPosition_.load(std::memory_order_relaxed));
+        programPosition_.store(s2::PackProgramPosition(pos.bank, program), std::memory_order_release);
     }
 
     s2::Synth synth_;
     std::array<std::atomic<int32_t>, s2::kParamCount> values_;
     std::array<std::atomic<uint64_t>, 2> dirty_;
-    std::array<std::atomic<int>, s2::kParamCount> learnCc_;
+    std::array<std::atomic<int>, s2::kMidiLearnCount> learnCc_;
+    std::array<uint8_t, 128> lastCcValue_{};
     std::atomic<int32_t> lastCc_{0};
     std::atomic<uint64_t> voices_{0};
     std::atomic<int32_t> volume_{s2::kVolumeParam.def}; // master volume: state chunk, not the patch
@@ -231,9 +278,13 @@ private:
     uint32_t ccCounter_ = 0;
     s2::ProgramMailbox programs_;          // the current bank's values (UI -> render)
     std::atomic<int32_t> programToken_{0}; // render -> UI: (counter << 7) | slot
+    s2::ProgramLibraryMailbox programLibrary_; // the whole library (UI -> render, learned prev / next)
+    std::atomic<uint64_t> programPosition_{s2::PackProgramPosition(-1, -1)}; // UI -> render
+    std::atomic<uint64_t> patchNavToken_{0}; // render -> UI: packed LibrarySwitchToken
     std::atomic<bool> programChangeOn_{false}; // menu > Program change (settings.json)
     uint32_t programCounter_ = 0;          // audio thread
     int32_t seenProgramToken_ = 0;         // UI thread
+    uint64_t seenPatchNavToken_ = 0;       // UI thread
     std::vector<float> scratchL_, scratchR_;
     void *editCtx_ = nullptr;
     EditCallback edit_ = nullptr;

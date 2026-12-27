@@ -551,8 +551,8 @@ by CMake (major*65536 + minor*256 + patch, 65536 = 1.0); the iPad plist
   host param (automatable) but NOT a patch param: never in a .sy1, patch
   loads leave it, the state chunk keeps it. 0..127, MEASURED law (Synth1
   chunk word 651, 64 = unity, 32 = -6.9 dB, 127 = +10.9 dB, 0 = silence) =
-  `tables::kVolumeGain`. Job line `w <word> <value>` = raw chunk word. Not
-  learnable.
+  `tables::kVolumeGain`. Job line `w <word> <value>` = raw chunk word. MIDI
+  learnable (ID 99, key "volume").
 - 94 = polyphony (1..32). 86–89 = MIDI ctrl routing (hidden, -1..65535
   like the original AU, -1 = none: src = status<<8|cc e.g. 0xB001, 0xE000
   bend; assign = param index; the menu offers Synth1's 51 targets in its
@@ -569,7 +569,9 @@ by CMake (major*65536 + minor*256 + patch, 65536 = 1.0); the iPad plist
   (IMidiMapping). Hidden read-only OUTPUT params: 1300 = MIDI learn "last
   CC" token; 1301..1304 = voice activity for the panel's 2x16 grid (8
   voices x 2 bits each, `Synth::VoiceStates`: 0 idle, 1 releasing, 2 held;
-  sent on change; AUv3: atomic after each render, hook `voiceStates`).
+  sent on change; AUv3: atomic after each render, hook `voiceStates`);
+  1402 = learned previous / next patch navigation token (`LibrarySwitchToken`;
+  AUv3: atomic `patchNavToken_`).
 - MIDI PROGRAM CHANGE (any channel; no bank select): program 0..127 =
   slot 001..128 of the CURRENT bank = the last library program's bank
   (Init / a patch file keep it; fresh instance: the startup bank); an
@@ -871,10 +873,15 @@ by CMake (major*65536 + minor*256 + patch, 65536 = 1.0); the iPad plist
   where the single one must be instant: SwiftUI holds it for the
   double-click interval (learn arming took ~0.5 s after the release);
   detect the second press by hand (`Learnable`). The next CC (any channel, 1..119, `IsLearnableCC`: 120..127 are channel mode messages hosts send by themselves, e.g. Live's All Notes Off on stop took the armed control) is assigned, one CC
-  may drive several params; "Exit MIDI Learn" chip; never survives the
-  editor. Table = PLUGIN-GLOBAL `midi_mappings.json` ({param key: cc}),
-  empty by default. The controller owns + saves it and sends "OxoMidiLearn"
-  (99 x int32) to the processor, which scales a learned CC onto the param
+  may drive several targets; "Exit MIDI Learn" chip; never survives the
+  editor. Targets (`MidiLearn.hpp`): the 99 patch params, master volume
+  (99, key "volume") and previous / next library patch actions (100 / 101,
+  keys "prev_patch" / "next_patch"; rising CC edge only, independent of the
+  program change preference, stepping the whole library like the browser
+  arrows; VST3 token 1402 / AUv3 `patchNavToken_`). Table = PLUGIN-GLOBAL
+  `midi_mappings.json` ({param/action key: cc}), empty by default. The
+  controller owns + saves it and sends "OxoMidiLearn" (102 x int32) to the
+  processor, which scales a learned CC onto the param or volume
   (`ScaledValueForCC`) and reports an OUTPUT param change; every CC also
   emits the token on param 1300. The CC keeps its engine role (wheel,
   routing). AUv3: handled in the render, same law.

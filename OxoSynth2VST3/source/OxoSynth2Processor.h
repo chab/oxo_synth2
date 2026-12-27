@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MtsEspClient.hpp"
+#include "EngineCore/MidiLearn.hpp"
 #include "EngineCore/PatchLibrary.hpp"
 #include "EngineCore/ProgramChange.hpp"
 #include "EngineCore/Sy1Codec.hpp"
@@ -47,18 +48,27 @@ private:
     void applyParameter(Steinberg::Vst::ParamID id, double normalized, Steinberg::int32 offset,
                         Steinberg::Vst::IParameterChanges *out);
     void applyProgram(int program, Steinberg::int32 offset, Steinberg::Vst::IParameterChanges *out);
+    void applyLibraryStep(int direction, Steinberg::int32 offset, Steinberg::Vst::IParameterChanges *out);
+    void reportPatch(const s2::PatchValues &v, Steinberg::int32 offset, Steinberg::Vst::IParameterChanges *out);
 
     std::vector<TimedInput> inputs_; // reserved once, reused per block
-    // MIDI learn table (param -> CC, 0 = none), plugin-global: loaded from
-    // disk, updated by the controller's "OxoMidiLearn" message. A learned CC
-    // drives the parameter here and reports it as an output parameter
-    // change so the controller / host follow.
-    std::array<std::atomic<int>, s2::kParamCount> learnCc_;
+    // MIDI learn table (params / volume / prev / next patch -> CC, 0 = none),
+    // plugin-global: loaded from disk, updated by the controller's
+    // "OxoMidiLearn" message. A learned CC drives the parameter here and
+    // reports it as an output parameter change so the controller / host
+    // follow; an action target steps on its rising edge.
+    std::array<std::atomic<int>, s2::kMidiLearnCount> learnCc_;
+    std::array<uint8_t, 128> lastCcValue_{}; // previous value per CC (action rising edges)
     uint32_t ccCounter_ = 0;
     // MIDI program change: the current bank's values ("OxoProgramBank" from
     // the controller); a switch reports its slot on kProgramTokenParamId.
     s2::ProgramMailbox programs_;
     uint32_t programCounter_ = 0;
+    // Learned previous / next patch: the whole library ("OxoProgramLibrary"),
+    // the current position ("OxoProgramPosition"), steps report on
+    // kPatchNavTokenParamId.
+    s2::ProgramLibraryMailbox library_;
+    std::atomic<uint64_t> programPosition_{s2::PackProgramPosition(-1, -1)};
     std::atomic<bool> programChangeOn_{false}; // menu > Program change ("OxoProgramChangeOn", settings.json)
     uint64_t sentVoices_ = 0; // last voice activity reported (kVoiceStateParamIdBase)
     s2::Synth synth_;

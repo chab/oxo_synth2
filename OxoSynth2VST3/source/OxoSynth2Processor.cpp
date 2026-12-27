@@ -30,10 +30,8 @@ OxoSynth2Processor::OxoSynth2Processor() {
     s2::FirstProgram(storage::LibraryRoot(), storage::FactoryRoot(), patch, program_);
     name_ = patch.name;
     color_ = patch.color;
-    for (int i = 0; i < s2::kParamCount; ++i) {
-        values_[i] = patch.values[i];
-        learnCc_[i] = learned[i];
-    }
+    for (int i = 0; i < s2::kParamCount; ++i) values_[i] = patch.values[i];
+    for (int i = 0; i < s2::kMidiLearnCount; ++i) learnCc_[i] = learned[i];
     pending_ = true;
     inputs_.reserve(4096);
 }
@@ -110,6 +108,27 @@ tresult PLUGIN_API OxoSynth2Processor::notify(Vst::IMessage *message) {
         }
         return kResultOk;
     }
+    if (message && strcmp(message->getMessageID(), "OxoProgramPosition") == 0) {
+        int64 bank = -1, slot = -1;
+        if (message->getAttributes()) {
+            if (message->getAttributes()->getInt("bank", bank) != kResultOk) bank = -1;
+            if (message->getAttributes()->getInt("slot", slot) != kResultOk) slot = -1;
+        }
+        programPosition_.store(s2::PackProgramPosition(std::clamp(int(bank), -1, 65535),
+                                                       std::clamp(int(slot), -1, s2::kBankSlots - 1)),
+                               std::memory_order_release);
+        return kResultOk;
+    }
+    if (message && strcmp(message->getMessageID(), "OxoProgramLibrary") == 0) {
+        const void *data = nullptr;
+        uint32 size = 0;
+        if (message->getAttributes() && message->getAttributes()->getBinary("library", data, size) == kResultOk) {
+            auto lib = std::make_unique<s2::ProgramLibraryValues>();
+            if (s2::DecodeProgramLibrary(static_cast<const uint8_t *>(data), size, *lib))
+                library_.Publish(std::move(lib));
+        }
+        return kResultOk;
+    }
     if (message && strcmp(message->getMessageID(), "OxoMtsEsp") == 0) {
         int64 on = 0;
         if (message->getAttributes() && message->getAttributes()->getInt("on", on) == kResultOk)
@@ -125,9 +144,9 @@ tresult PLUGIN_API OxoSynth2Processor::notify(Vst::IMessage *message) {
         const void *data = nullptr;
         uint32 size = 0;
         if (message->getAttributes() && message->getAttributes()->getBinary("cc", data, size) == kResultOk &&
-            size == sizeof(int32_t) * s2::kParamCount) {
+            size == sizeof(int32_t) * s2::kMidiLearnCount) {
             const auto *cc = static_cast<const int32_t *>(data);
-            for (int i = 0; i < s2::kParamCount; ++i) learnCc_[i] = cc[i];
+            for (int i = 0; i < s2::kMidiLearnCount; ++i) learnCc_[i] = cc[i];
         }
         return kResultOk;
     }
@@ -217,9 +236,22 @@ void OxoSynth2Processor::applyParameter(Vst::ParamID id, double normalized, int3
         const int v = std::clamp(int(std::lround(normalized * 127.0)), 0, 127);
         synth_.ControlChange(cc, v);
         if (cc == 0) return;
-        for (int p = 0; p < s2::kParamCount; ++p) {
+        const bool rising = s2::IsRisingEdge(lastCcValue_[size_t(cc)], v);
+        lastCcValue_[size_t(cc)] = uint8_t(v);
+        for (int p = 0; p < s2::kMidiLearnCount; ++p) {
             if (learnCc_[p].load(std::memory_order_relaxed) != cc) continue;
+            if (s2::IsLearnableAction(p)) {
+                if (rising) applyLibraryStep(p == s2::kNextPatchLearnId ? 1 : -1, offset, out);
+                continue;
+            }
             const int32_t native = s2::ScaledValueForCC(p, v);
+            if (p == s2::kVolumeParamId) {
+                if (native == volume_.load(std::memory_order_relaxed)) continue;
+                volume_ = native;
+                synth_.SetVolume(native);
+                AddOutputPoint(out, Vst::ParamID(p), offset, s2::ToNormalized(p, native));
+                continue;
+            }
             if (native == values_[p].load(std::memory_order_relaxed)) continue;
             synth_.SetParam(p, native);
             values_[p] = native;
@@ -230,19 +262,44 @@ void OxoSynth2Processor::applyParameter(Vst::ParamID id, double normalized, int3
     }
 }
 
+void OxoSynth2Processor::reportPatch(const s2::PatchValues &v, int32 offset, Vst::IParameterChanges *out) {
+    for (int p = 0; p < s2::kParamCount; ++p) {
+        const int32_t native = v[size_t(p)];
+        if (native == values_[size_t(p)].exchange(native, std::memory_order_relaxed)) continue;
+        AddOutputPoint(out, Vst::ParamID(p), offset, s2::ToNormalized(p, native));
+    }
+}
+
 // A MIDI program change: the patch of that slot of the current bank (an
 // empty slot = nothing); the host / controller hear of every changed value
 // and of the slot (token).
 void OxoSynth2Processor::applyProgram(int program, int32 offset, Vst::IParameterChanges *out) {
     const s2::PatchValues *v = s2::SwitchProgram(synth_, programs_.Current(), program);
     if (!v) return;
-    for (int p = 0; p < s2::kParamCount; ++p) {
-        const int32_t native = (*v)[size_t(p)];
-        if (native == values_[size_t(p)].exchange(native, std::memory_order_relaxed)) continue;
-        AddOutputPoint(out, Vst::ParamID(p), offset, s2::ToNormalized(p, native));
-    }
+    reportPatch(*v, offset, out);
     programCounter_ = (programCounter_ + 1) & 0x1FFF;
     AddOutputPoint(out, kProgramTokenParamId, offset, double((programCounter_ << 7) | uint32_t(program)) / kProgramTokenScale);
+    // Program changes stay inside the current bank: the position's slot follows.
+    const s2::ProgramPosition pos = s2::UnpackProgramPosition(programPosition_.load(std::memory_order_relaxed));
+    programPosition_.store(s2::PackProgramPosition(pos.bank, program), std::memory_order_release);
+}
+
+// A learned previous / next patch action: step through the library snapshot
+// (independent of the Program change preference), like a browser load.
+void OxoSynth2Processor::applyLibraryStep(int direction, int32 offset, Vst::IParameterChanges *out) {
+    const s2::ProgramLibraryValues *lib = library_.Current();
+    if (!lib || lib->entries.empty()) return;
+    const s2::ProgramPosition pos = s2::UnpackProgramPosition(programPosition_.load(std::memory_order_acquire));
+    const int idx = s2::StepProgramIndex(*lib, pos.bank, pos.slot, direction);
+    if (idx < 0) return;
+    const s2::ProgramLibraryEntry &e = lib->entries[size_t(idx)];
+    const s2::PatchValues *v = s2::SwitchProgramValues(synth_, &e.values);
+    if (!v) return;
+    reportPatch(*v, offset, out);
+    programPosition_.store(s2::PackProgramPosition(e.bank, e.slot), std::memory_order_release);
+    programCounter_ = (programCounter_ + 1) & 0x1FFF;
+    const uint64_t token = s2::PackLibrarySwitchToken(programCounter_, e.bank, e.slot);
+    AddOutputPoint(out, kPatchNavTokenParamId, offset, double(token) / kPatchNavTokenScale);
 }
 
 tresult PLUGIN_API OxoSynth2Processor::process(Vst::ProcessData &data) {

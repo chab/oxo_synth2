@@ -82,7 +82,9 @@ struct BottomBar: View {
                 .place(10, 6, 328, 26)
             HStack(spacing: 4 * scale) {
                 PanelButton(title: "◀", width: 36, height: 20) { model.step(-1) }
+                    .learnable(model, SynthModel.prevPatchID)
                 PanelButton(title: "▶", width: 36, height: 20) { model.step(1) }
+                    .learnable(model, SynthModel.nextPatchID)
             }
             .place(348, 9, 76, 20)
             Text(model.readout ?? bankLine)

@@ -3,6 +3,7 @@
 #include "../EngineCore/ProgramChange.hpp"
 #include "../EngineCore/Synth.hpp"
 
+#include <cmath>
 #include <vector>
 
 using namespace oxo::s2;
@@ -84,4 +85,109 @@ OXO_TEST(ProgramChangeSwitchesTheEngine) {
     synth.Render(l.data(), r.data(), 48000);
     OXO_EXPECT(!synth.PatchChanging());
     OXO_EXPECT_EQ(synth.Param(kFilterFreq), 17);
+}
+
+// Every library patch in browser order (banks in list order, slots 0..127),
+// values clamped; stepping skips empty slots, rolls banks and wraps.
+OXO_TEST(ProgramLibrarySnapshotAndStepping) {
+    const fs::path root = FreshDir("oxo_s2_program_library_root");
+    const fs::path factory = FreshDir("oxo_s2_program_library_factory");
+    fs::create_directories(root / "A");
+    fs::create_directories(root / "B");
+    WriteFile(root / "A" / "001.sy1", "A1\nver=112\n19,1\n");
+    WriteFile(root / "A" / "003.sy1", "A3\nver=112\n19,3\n");
+    WriteFile(root / "B" / "002.sy1", "B2\nver=112\n19,2\n");
+    WriteFile(factory / "001.sy1", "INIT\nver=112\n");
+
+    PatchLibrary lib;
+    lib.Scan(root, factory);
+    OXO_EXPECT_EQ(int(lib.Banks().size()), 3); // factory, A, B
+    const ProgramLibraryValues all = ReadProgramLibrary(lib);
+    OXO_EXPECT_EQ(int(all.entries.size()), 4);
+    OXO_EXPECT_EQ(all.entries[0].bank, 0);
+    OXO_EXPECT_EQ(all.entries[0].slot, 0);
+    OXO_EXPECT_EQ(all.entries[1].bank, 1);
+    OXO_EXPECT_EQ(all.entries[1].slot, 0);
+    OXO_EXPECT_EQ(all.entries[1].values[19], 1);
+    OXO_EXPECT_EQ(all.entries[2].bank, 1);
+    OXO_EXPECT_EQ(all.entries[2].slot, 2);
+    OXO_EXPECT_EQ(all.entries[3].bank, 2);
+    OXO_EXPECT_EQ(all.entries[3].slot, 1);
+
+    // Next / previous from each place, wrapping and skipping empty slots.
+    OXO_EXPECT_EQ(StepProgramIndex(all, 0, 0, 1), 1);  // factory 001 -> A 001
+    OXO_EXPECT_EQ(StepProgramIndex(all, 0, 0, -1), 3); // -> last (B 002)
+    OXO_EXPECT_EQ(StepProgramIndex(all, 1, 0, 1), 2);  // A 001 -> A 003 (slot 002 empty)
+    OXO_EXPECT_EQ(StepProgramIndex(all, 1, 2, 1), 3);  // A 003 -> B 002
+    OXO_EXPECT_EQ(StepProgramIndex(all, 2, 1, 1), 0);  // B 002 -> factory 001
+    OXO_EXPECT_EQ(StepProgramIndex(all, 2, 1, -1), 2); // B 002 -> A 003
+    OXO_EXPECT_EQ(StepProgramIndex(all, 1, 1, 1), 2);  // empty slot: next present
+    OXO_EXPECT_EQ(StepProgramIndex(all, 1, 1, -1), 1); // empty slot: previous present
+    // No current library program: bank stays known after Init / patch file.
+    OXO_EXPECT_EQ(StepProgramIndex(all, 1, -1, 1), 1);  // A's first (A 001)
+    OXO_EXPECT_EQ(StepProgramIndex(all, 1, -1, -1), 2); // A's last (A 003)
+    OXO_EXPECT_EQ(StepProgramIndex(all, 2, -1, 1), 3);  // B's first
+    OXO_EXPECT_EQ(StepProgramIndex(all, 2, -1, -1), 3); // B's last
+    OXO_EXPECT_EQ(StepProgramIndex(all, -1, -1, 1), 0); // none: first
+    OXO_EXPECT_EQ(StepProgramIndex(all, -1, -1, -1), 3); // none: last
+    OXO_EXPECT_EQ(StepProgramIndex(all, 0, 0, 0), -1);  // no direction
+    const ProgramLibraryValues empty;
+    OXO_EXPECT_EQ(StepProgramIndex(empty, -1, -1, 1), -1);
+
+    // Binary message round trip and position / token packing.
+    const std::vector<uint8_t> blob = EncodeProgramLibrary(all);
+    ProgramLibraryValues decoded;
+    OXO_EXPECT(DecodeProgramLibrary(blob.data(), blob.size(), decoded));
+    OXO_EXPECT_EQ(decoded.entries.size(), all.entries.size());
+    OXO_EXPECT(decoded.entries[2].bank == 1 && decoded.entries[2].slot == 2 &&
+               decoded.entries[2].values[19] == 3);
+    OXO_EXPECT(!DecodeProgramLibrary(blob.data(), blob.size() - 1, decoded)); // truncated
+    OXO_EXPECT(!DecodeProgramLibrary(nullptr, 0, decoded));
+
+    const ProgramPosition pos = UnpackProgramPosition(PackProgramPosition(12345, 127));
+    OXO_EXPECT(pos.bank == 12345 && pos.slot == 127);
+    const ProgramPosition none = UnpackProgramPosition(PackProgramPosition(-1, -1));
+    OXO_EXPECT(none.bank == -1 && none.slot == -1);
+    const LibrarySwitchToken t = UnpackLibrarySwitchToken(PackLibrarySwitchToken(0x1ABC, 0xBEEF, 101));
+    OXO_EXPECT(t.counter == 0 && t.bank == 0xBEEF && t.slot == 101);
+    const LibrarySwitchToken wrap = UnpackLibrarySwitchToken(PackLibrarySwitchToken(0x2001, 3, 4));
+    OXO_EXPECT(wrap.counter == 1 && wrap.bank == 3 && wrap.slot == 4);
+    // Exact through a float normalized parameter (24-bit token).
+    const uint64_t token = PackLibrarySwitchToken(1, 0xFFFF, 127);
+    OXO_EXPECT_EQ(token, (uint64_t(1) << 24) - 1);
+    const float normalized = float(token) / float(1 << 24);
+    OXO_EXPECT_EQ(uint64_t(std::llround(double(normalized) * double(1 << 24))), token);
+}
+
+// A learned previous / next step switches the engine like a program change.
+OXO_TEST(ProgramLibraryStepSwitchesTheEngine) {
+    Synth synth;
+    synth.SetSampleRate(48000);
+    ProgramLibraryValues lib;
+    ProgramLibraryEntry a;
+    a.bank = 0;
+    a.slot = 1;
+    a.values = synth.Values();
+    a.values[kFilterFreq] = 12;
+    ProgramLibraryEntry b;
+    b.bank = 1;
+    b.slot = 0;
+    b.values = synth.Values();
+    b.values[kFilterFreq] = 88;
+    lib.entries = {a, b};
+    const int ia = StepProgramIndex(lib, -1, -1, 1);
+    OXO_EXPECT_EQ(ia, 0);
+    const PatchValues *v = SwitchProgramValues(synth, &lib.entries[size_t(ia)].values);
+    OXO_EXPECT(v == &lib.entries[0].values && synth.PatchChanging());
+    std::vector<float> l(48000), r(48000);
+    synth.Render(l.data(), r.data(), 48000);
+    OXO_EXPECT_EQ(synth.Param(kFilterFreq), 12);
+    const int ib = StepProgramIndex(lib, a.bank, a.slot, 1);
+    OXO_EXPECT_EQ(ib, 1);
+    v = SwitchProgramValues(synth, &lib.entries[size_t(ib)].values);
+    OXO_EXPECT(v == &lib.entries[1].values && synth.PatchChanging());
+    synth.Render(l.data(), r.data(), 48000);
+    OXO_EXPECT_EQ(synth.Param(kFilterFreq), 88);
+    OXO_EXPECT_EQ(StepProgramIndex(lib, b.bank, b.slot, 1), 0); // wraps
+    OXO_EXPECT(SwitchProgramValues(synth, nullptr) == nullptr);
 }

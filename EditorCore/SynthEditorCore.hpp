@@ -49,6 +49,13 @@ public:
     // values for the DSP, false = not delivered (retried by ResendProgramBank).
     virtual bool ProgramBankChanged(const s2::ProgramBankValues &) { return true; }
     virtual void PollProgramChange() {} // wrappers hearing of the DSP's switch by polling (AUv3)
+    // Learned previous / next patch actions: the whole library's patches for
+    // the DSP (VST3 message "OxoProgramLibrary"; AUv3: mailbox), the current
+    // library position (VST3 message "OxoProgramPosition"; AUv3: atomic), and
+    // the UI's adoption after the DSP stepped (bank index + slot from the
+    // navigation token / atomics).
+    virtual void ProgramLibraryChanged(const s2::ProgramLibraryValues &) {}
+    virtual void ProgramPositionChanged(const s2::ProgramPosition &) {}
     // Menu > Program change (storage::LoadProgramChange): the DSP plays or
     // ignores program changes; the setter also saves the preference.
     virtual bool ProgramChangeOn() { return false; }
@@ -92,6 +99,34 @@ public:
         SyncProgramBank();
     }
 
+    // MIDI-learned previous / next patch: the DSP switches from the library
+    // snapshot published here, the UI follows through AdoptLibraryProgram.
+    // Published only while an action target is learned.
+    void SyncProgramLibrary() {
+        const bool mapped = MidiCC(s2::kPrevPatchLearnId) != 0 || MidiCC(s2::kNextPatchLearnId) != 0;
+        if (!mapped) {
+            if (libSentMapped_) {
+                libSentMapped_ = false;
+                libSentRevision_ = -1;
+                ProgramLibraryChanged(s2::ProgramLibraryValues{});
+            }
+            return;
+        }
+        const int rev = library_.Revision();
+        if (libSentMapped_ && rev > 0 && rev == libSentRevision_) return;
+        library_.EnsureScanned();
+        libSentMapped_ = true;
+        libSentRevision_ = library_.Revision();
+        ProgramLibraryChanged(s2::ReadProgramLibrary(library_.Library()));
+        SyncProgramPosition(true);
+    }
+    void ResendProgramLibrary() { // e.g. the DSP just became reachable
+        libSentMapped_ = false;
+        libSentRevision_ = -1;
+        SyncProgramLibrary();
+        SyncProgramPosition(true);
+    }
+
     // ---- MIDI program change: 0..127 = slot 001..128 of the current bank,
     // the last library program's (Init / a patch file keep it). The DSP
     // switches by itself from the values handed over here; the UI side
@@ -99,10 +134,12 @@ public:
     // Re-reads the bank when it or the library changed.
     void SyncProgramBank() {
         if (program_.slot >= 0) pcBank_ = program_.bank, pcKnown_ = true;
-        if (!pcKnown_ || (pcSent_ && pcRead_ == pcBank_ && pcRevision_ == library_.Revision())) return;
-        pcPatches_ = s2::ReadProgramBank(library_.Root(), library_.Factory(), pcBank_);
-        pcRead_ = pcBank_, pcRevision_ = library_.Revision();
-        pcSent_ = ProgramBankChanged(pcPatches_.Values());
+        if (pcKnown_ && !(pcSent_ && pcRead_ == pcBank_ && pcRevision_ == library_.Revision())) {
+            pcPatches_ = s2::ReadProgramBank(library_.Root(), library_.Factory(), pcBank_);
+            pcRead_ = pcBank_, pcRevision_ = library_.Revision();
+            pcSent_ = ProgramBankChanged(pcPatches_.Values());
+        }
+        SyncProgramPosition();
     }
     void ResendProgramBank() { // e.g. the DSP just became reachable
         pcSent_ = false;
@@ -116,6 +153,17 @@ public:
         patchColor_ = p.color;
         SetPatchName(p.name);
         SetProgram({pcRead_, slot});
+        ++serial_;
+    }
+    // The DSP stepped to `slot` of library bank `bank` (a learned previous /
+    // next patch action): the parameters hold its values already, follow
+    // with name, LCD, session program and the current program-change bank.
+    void AdoptLibraryProgram(int bank, int slot) {
+        s2::Sy1Patch p;
+        if (bank < 0 || slot < 0 || slot >= s2::kBankSlots || !library_.Load(bank, slot, p)) return;
+        patchColor_ = p.color;
+        SetPatchName(p.name);
+        SetProgram({ProgramBank(size_t(bank)), slot});
         ++serial_;
     }
     const s2::ProgramBankPatches &CurrentProgramBank() const { return pcPatches_; }
@@ -235,8 +283,11 @@ public:
             *mn = p.min, *mx = p.max; // def = the double-click target
             *df = id == s2::kVolumeParamId ? p.def : s2::kInitPatchValues[size_t(std::clamp<int>(id, 0, s2::kParamCount - 1))];
         };
-        h.paramName = [](void *, int32_t id) { return s2::Info(id).name; };
-        h.displayName = [](void *c, int32_t id) { return s2::DisplayName(id, C(c)->NativeValue(s2::kEffectType)); };
+        h.paramName = [](void *, int32_t id) { return s2::LearnName(id); };
+        h.displayName = [](void *c, int32_t id) {
+            if (s2::IsLearnableAction(id)) return s2::LearnName(id);
+            return s2::DisplayName(id, C(c)->NativeValue(s2::kEffectType));
+        };
         h.formatValue = [](void *c, int32_t id, int32_t v) {
             const int sync = s2::TempoSyncSwitch(id);
             return C(c)->Keep(s2::FormatParam(id, v, sync >= 0 && C(c)->NativeValue(sync),
@@ -275,6 +326,7 @@ public:
             }
 #endif
             editor->SyncProgramBank(); // a write / move / rescan may have changed the current bank
+            editor->SyncProgramLibrary(); // and the previous / next patch snapshot
             return int32_t(editor->library_.Revision());
         };
         h.libraryScanning = [](void *c) { return int32_t(C(c)->library_.Scanning()); };
@@ -294,7 +346,10 @@ public:
         };
         h.importItems = [](void *c, const char *p) { return C(c)->Keep(C(c)->library_.Import(p ? p : "")); };
         h.midiCC = [](void *c, int32_t id) { return C(c)->MidiCC(id); };
-        h.setMidiCC = [](void *c, int32_t id, int32_t cc) { C(c)->SetMidiCC(id, cc); };
+        h.setMidiCC = [](void *c, int32_t id, int32_t cc) {
+            C(c)->SetMidiCC(id, cc);
+            C(c)->SyncProgramLibrary(); // unlearning / learning an action publishes / clears the library
+        };
         h.lastCC = [](void *c) { return C(c)->LastCC(); };
         h.voiceStates = [](void *c) { return C(c)->VoiceStates(); };
         h.allNotesOff = [](void *c) { C(c)->AllNotesOff(); };
@@ -352,12 +407,35 @@ private:
         ProgramChanged(p);
         SyncProgramBank();
     }
+    // The DSP's current library position (bank index + slot) for the learned
+    // previous / next patch actions. Scanning on demand only while an action
+    // is learned: without one the DSP never steps.
+    void SyncProgramPosition(bool force = false) {
+        const bool mapped = MidiCC(s2::kPrevPatchLearnId) != 0 || MidiCC(s2::kNextPatchLearnId) != 0;
+        if (mapped && library_.Revision() == 0) library_.EnsureScanned();
+        s2::ProgramPosition pos;
+        if (program_.slot >= 0) {
+            pos.bank = s2::FindProgramBank(library_.Library(), library_.Root(), program_.bank);
+            pos.slot = pos.bank >= 0 ? program_.slot : -1;
+        } else if (pcKnown_) {
+            pos.bank = s2::FindProgramBank(library_.Library(), library_.Root(), pcBank_);
+            pos.slot = -1;
+        }
+        if (!force && pos == position_) return;
+        position_ = pos;
+        ProgramPositionChanged(pos);
+    }
     // The program change bank (see SyncProgramBank): pcBank_ = the current
     // one, pcRead_ / pcRevision_ = what pcPatches_ holds.
     bool pcKnown_ = false, pcSent_ = false;
     std::string pcBank_, pcRead_;
     int pcRevision_ = -1;
     s2::ProgramBankPatches pcPatches_;
+    // The previous / next patch snapshot (see SyncProgramLibrary) and the
+    // position last handed to the DSP.
+    bool libSentMapped_ = false;
+    int libSentRevision_ = -1;
+    s2::ProgramPosition position_;
     static SynthEditorCore *C(void *ctx) { return static_cast<SynthEditorCore *>(ctx); }
     const char *Keep(std::string s) {
         scratch_ = std::move(s);

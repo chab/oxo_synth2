@@ -92,6 +92,9 @@ tresult PLUGIN_API OxoSynth2Controller::initialize(FUnknown *context) {
     token.id = kProgramTokenParamId;
     UString(token.title, str16BufferSize(Vst::String128)).fromAscii("Program Changed");
     parameters.addParameter(token);
+    token.id = kPatchNavTokenParamId;
+    UString(token.title, str16BufferSize(Vst::String128)).fromAscii("Patch Navigated");
+    parameters.addParameter(token);
     // MIDI program change (see OxoSynth2CIDs.h): names from ProgramBankChanged.
     auto *programs = new Vst::ProgramList(STR16("Program"), kProgramParamId, Vst::kRootUnitId);
     const s2::ProgramBankPatches empty;
@@ -186,15 +189,24 @@ tresult PLUGIN_API OxoSynth2Controller::getUnitByBus(Vst::MediaType type, Vst::B
 // The processor can receive messages from now on: hand it the current bank.
 tresult PLUGIN_API OxoSynth2Controller::connect(Vst::IConnectionPoint *other) {
     const tresult result = EditControllerEx1::connect(other);
-    if (result == kResultOk) ResendProgramBank();
+    if (result == kResultOk) {
+        ResendProgramBank();
+        ResendProgramLibrary();
+    }
     return result;
 }
 
 // The processor switched program (output token): follow it.
 tresult PLUGIN_API OxoSynth2Controller::setParamNormalized(Vst::ParamID tag, Vst::ParamValue value) {
     const bool switched = tag == kProgramTokenParamId && value != getParamNormalized(tag);
+    const bool navigated = tag == kPatchNavTokenParamId && value != getParamNormalized(tag);
     const tresult result = EditControllerEx1::setParamNormalized(tag, value);
     if (switched) AdoptProgramChange(int(std::lround(value * kProgramTokenScale)) & 127);
+    if (navigated) {
+        const s2::LibrarySwitchToken t =
+            s2::UnpackLibrarySwitchToken(uint64_t(std::llround(value * kPatchNavTokenScale)));
+        AdoptLibraryProgram(t.bank, t.slot);
+    }
     return result;
 }
 
@@ -252,6 +264,29 @@ void OxoSynth2Controller::ProgramChanged(const s2::LibraryProgram &program) {
     if (program.slot >= 0) EditControllerEx1::setParamNormalized(kProgramParamId, program.slot / 127.0);
 }
 
+void OxoSynth2Controller::ProgramLibraryChanged(const s2::ProgramLibraryValues &library) {
+    const std::vector<uint8_t> bytes = s2::EncodeProgramLibrary(library);
+    if (Vst::IMessage *message = allocateMessage()) {
+        message->setMessageID("OxoProgramLibrary");
+        if (Vst::IAttributeList *attributes = message->getAttributes())
+            attributes->setBinary("library", bytes.data(), uint32(bytes.size()));
+        sendMessage(message);
+        message->release();
+    }
+}
+
+void OxoSynth2Controller::ProgramPositionChanged(const s2::ProgramPosition &position) {
+    if (Vst::IMessage *message = allocateMessage()) {
+        message->setMessageID("OxoProgramPosition");
+        if (Vst::IAttributeList *attributes = message->getAttributes()) {
+            attributes->setInt("bank", position.bank);
+            attributes->setInt("slot", position.slot);
+        }
+        sendMessage(message);
+        message->release();
+    }
+}
+
 bool OxoSynth2Controller::ProgramBankChanged(const s2::ProgramBankValues &values) {
     if (Vst::ProgramList *list = getProgramList(kProgramParamId)) {
         for (int s = 0; s < s2::kBankSlots; ++s) {
@@ -297,13 +332,14 @@ void OxoSynth2Controller::SetMidiCC(int id, int32_t cc) {
     storage::SaveMidiLearn(learnCc_);
     if (Vst::IMessage *message = allocateMessage()) {
         message->setMessageID("OxoMidiLearn");
-        int32_t table[s2::kParamCount];
-        for (int i = 0; i < s2::kParamCount; ++i) table[i] = learnCc_[size_t(i)];
+        int32_t table[s2::kMidiLearnCount];
+        for (int i = 0; i < s2::kMidiLearnCount; ++i) table[i] = learnCc_[size_t(i)];
         if (Vst::IAttributeList *attributes = message->getAttributes())
             attributes->setBinary("cc", table, uint32(sizeof table));
         sendMessage(message);
         message->release();
     }
+    SyncProgramLibrary();
 }
 
 void OxoSynth2Controller::SetProgramChangeOn(bool on) {
