@@ -32,8 +32,16 @@ OxoSynth2Processor::OxoSynth2Processor() {
     color_ = patch.color;
     for (int i = 0; i < s2::kParamCount; ++i) values_[i] = patch.values[i];
     for (int i = 0; i < s2::kMidiLearnCount; ++i) learnCc_[i] = learned[i];
+    updateLearnedCcMask(learned);
     pending_ = true;
     inputs_.reserve(4096);
+}
+
+void OxoSynth2Processor::updateLearnedCcMask(const s2::MidiLearnTable &table) {
+    uint64_t lo = 0, hi = 0;
+    s2::BuildLearnedCcMask(table, lo, hi);
+    learnedCcMask_[0].store(lo, std::memory_order_release);
+    learnedCcMask_[1].store(hi, std::memory_order_release);
 }
 
 tresult PLUGIN_API OxoSynth2Processor::initialize(FUnknown *context) {
@@ -146,7 +154,12 @@ tresult PLUGIN_API OxoSynth2Processor::notify(Vst::IMessage *message) {
         if (message->getAttributes() && message->getAttributes()->getBinary("cc", data, size) == kResultOk &&
             size == sizeof(int32_t) * s2::kMidiLearnCount) {
             const auto *cc = static_cast<const int32_t *>(data);
-            for (int i = 0; i < s2::kMidiLearnCount; ++i) learnCc_[i] = cc[i];
+            s2::MidiLearnTable table{};
+            for (int i = 0; i < s2::kMidiLearnCount; ++i) {
+                learnCc_[i] = cc[i];
+                table[size_t(i)] = cc[i];
+            }
+            updateLearnedCcMask(table);
         }
         return kResultOk;
     }
@@ -238,24 +251,26 @@ void OxoSynth2Processor::applyParameter(Vst::ParamID id, double normalized, int3
         if (cc == 0) return;
         const bool rising = s2::IsRisingEdge(lastCcValue_[size_t(cc)], v);
         lastCcValue_[size_t(cc)] = uint8_t(v);
-        for (int p = 0; p < s2::kMidiLearnCount; ++p) {
-            if (learnCc_[p].load(std::memory_order_relaxed) != cc) continue;
-            if (s2::IsLearnableAction(p)) {
-                if (rising) applyLibraryStep(p == s2::kNextPatchLearnId ? 1 : -1, offset, out);
-                continue;
-            }
-            const int32_t native = s2::ScaledValueForCC(p, v);
-            if (p == s2::kVolumeParamId) {
-                if (native == volume_.load(std::memory_order_relaxed)) continue;
-                volume_ = native;
-                synth_.SetVolume(native);
+        if (learnedCcMask_[size_t(cc >> 6)].load(std::memory_order_relaxed) & (uint64_t(1) << (cc & 63))) {
+            for (int p = 0; p < s2::kMidiLearnCount; ++p) {
+                if (learnCc_[p].load(std::memory_order_relaxed) != cc) continue;
+                if (s2::IsLearnableAction(p)) {
+                    if (rising) applyLibraryStep(p == s2::kNextPatchLearnId ? 1 : -1, offset, out);
+                    continue;
+                }
+                const int32_t native = s2::ScaledValueForCC(p, v);
+                if (p == s2::kVolumeParamId) {
+                    if (native == volume_.load(std::memory_order_relaxed)) continue;
+                    volume_ = native;
+                    synth_.SetVolume(native);
+                    AddOutputPoint(out, Vst::ParamID(p), offset, s2::ToNormalized(p, native));
+                    continue;
+                }
+                if (native == values_[p].load(std::memory_order_relaxed)) continue;
+                synth_.SetParam(p, native);
+                values_[p] = native;
                 AddOutputPoint(out, Vst::ParamID(p), offset, s2::ToNormalized(p, native));
-                continue;
             }
-            if (native == values_[p].load(std::memory_order_relaxed)) continue;
-            synth_.SetParam(p, native);
-            values_[p] = native;
-            AddOutputPoint(out, Vst::ParamID(p), offset, s2::ToNormalized(p, native));
         }
         ccCounter_ = (ccCounter_ + 1) & 0x1FFF;
         AddOutputPoint(out, kLastCcParamId, offset, double((ccCounter_ << 7) | uint32_t(cc)) / kLastCcTokenScale);
@@ -297,8 +312,7 @@ void OxoSynth2Processor::applyLibraryStep(int direction, int32 offset, Vst::IPar
     if (!v) return;
     reportPatch(*v, offset, out);
     programPosition_.store(s2::PackProgramPosition(e.bank, e.slot), std::memory_order_release);
-    programCounter_ = (programCounter_ + 1) & 0x1FFF;
-    const uint64_t token = s2::PackLibrarySwitchToken(programCounter_, e.bank, e.slot);
+    const uint64_t token = s2::PackLibrarySwitchToken(s2::NextLibrarySwitchCounter(navCounter_), e.bank, e.slot);
     AddOutputPoint(out, kPatchNavTokenParamId, offset, double(token) / kPatchNavTokenScale);
 }
 

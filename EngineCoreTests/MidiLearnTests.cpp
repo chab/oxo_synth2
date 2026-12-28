@@ -88,6 +88,13 @@ OXO_TEST(MidiLearnVolumeAndPatchActions) {
     OXO_EXPECT_EQ(back[kPrevPatchLearnId], 20);
     OXO_EXPECT_EQ(back[kNextPatchLearnId], 21);
     OXO_EXPECT_EQ(back[kFilterFreq], 74);
+    uint64_t lo = 0, hi = 0;
+    BuildLearnedCcMask(back, lo, hi);
+    OXO_EXPECT((lo & (uint64_t(1) << 7)) != 0);
+    OXO_EXPECT((lo & (uint64_t(1) << 20)) != 0);
+    OXO_EXPECT((lo & (uint64_t(1) << 21)) != 0);
+    OXO_EXPECT((hi & (uint64_t(1) << (74 - 64))) != 0);
+    OXO_EXPECT((lo & (uint64_t(1) << 5)) == 0);
     const MidiLearnTable parsed = DecodeMidiLearn("{\"prev_patch\": 33, \"next_patch\": 120, \"volume\": 6}");
     OXO_EXPECT_EQ(parsed[kPrevPatchLearnId], 33);
     OXO_EXPECT_EQ(parsed[kNextPatchLearnId], 0); // 120 is a channel mode message

@@ -144,6 +144,42 @@ int main() {
         expect(Synth2GetParam(inst, 0) == 1, "program change switched off: ignored");
         Synth2SetParam(inst, 0, 3); // the state checks below expect it
     }
+    {   // MIDI learn: master volume (ID 99) + prev/next patch actions (IDs 100/101)
+        const int32_t secondBank = h.newBank(h.ctx, "ZBank");
+        expect(secondBank >= 1, "second bank created");
+        Synth2SetParam(inst, 19, 42);
+        expect(h.writeLibraryPatch(h.ctx, secondBank, 2, "ZPatch") == 1, "write ZPatch to bank 1 slot 2");
+        expect(h.loadLibraryPatch(h.ctx, 0, 0) == 1, "back to bank 0 slot 0");
+        h.setMidiCC(h.ctx, 99, 7);
+        AURenderEvent volEv{};
+        volEv.MIDI = {nullptr, 0, AURenderEventMIDI, 0, 3, 0, {0xB0, 7, 100}};
+        Synth2Render(inst, 512, abl, &volEv, 0, 120, 0, 0);
+        expect(Synth2GetParam(inst, 99) == 100, "learned CC drives master volume");
+        h.setMidiCC(h.ctx, 99, 0);
+        h.setValue(h.ctx, 99, 64);
+        // Learned next/prev patch actions work even with Program change OFF, rising edge only
+        expect(h.programChange(h.ctx) == 0, "program change still off");
+        h.setMidiCC(h.ctx, 100, 20);
+        h.setMidiCC(h.ctx, 101, 21);
+        AURenderEvent nav[3]{};
+        nav[0].MIDI = {&nav[1], 0, AURenderEventMIDI, 0, 3, 0, {0xB0, 21, 127}}; // rising edge -> ZPatch
+        nav[1].MIDI = {&nav[2], 1, AURenderEventMIDI, 0, 3, 0, {0xB0, 21, 100}}; // held >=64 -> ignored
+        nav[2].MIDI = {nullptr, 2, AURenderEventMIDI, 0, 3, 0, {0xB0, 21, 0}};   // release <64 -> re-arms
+        Synth2Render(inst, 512, abl, nav, 0, 120, 0, 0);
+        h.loadedProgram(h.ctx, &pb, &ps);
+        expect(pb == secondBank && ps == 2 && Synth2GetParam(inst, 19) == 42 &&
+                   std::strcmp(h.patchName(h.ctx), "ZPatch") == 0, "learned next patch steps across banks on rising edge");
+        AURenderEvent prevEv{};
+        prevEv.MIDI = {nullptr, 0, AURenderEventMIDI, 0, 3, 0, {0xB0, 20, 64}};
+        Synth2Render(inst, 512, abl, &prevEv, 0, 120, 0, 0);
+        h.loadedProgram(h.ctx, &pb, &ps);
+        expect(pb == 0 && ps == 0 && std::strcmp(h.patchName(h.ctx), "Written") == 0, "learned prev patch returns across banks");
+        h.setMidiCC(h.ctx, 100, 0);
+        h.setMidiCC(h.ctx, 101, 0);
+        expect(h.deleteBank(h.ctx, secondBank) == 1, "delete ZBank");
+        expect(h.loadLibraryPatch(h.ctx, 0, 0) == 1, "reload Written");
+        Synth2SetParam(inst, 0, 3);
+    }
     {   // the session keeps the program; a fresh instance starts on the library's first patch
         const int32_t sz = Synth2EncodeState(other, nullptr, 0);
         std::vector<uint8_t> st(sz);

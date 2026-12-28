@@ -50,6 +50,7 @@ private:
     void applyProgram(int program, Steinberg::int32 offset, Steinberg::Vst::IParameterChanges *out);
     void applyLibraryStep(int direction, Steinberg::int32 offset, Steinberg::Vst::IParameterChanges *out);
     void reportPatch(const s2::PatchValues &v, Steinberg::int32 offset, Steinberg::Vst::IParameterChanges *out);
+    void updateLearnedCcMask(const s2::MidiLearnTable &table);
 
     std::vector<TimedInput> inputs_; // reserved once, reused per block
     // MIDI learn table (params / volume / prev / next patch -> CC, 0 = none),
@@ -58,6 +59,7 @@ private:
     // reports it as an output parameter change so the controller / host
     // follow; an action target steps on its rising edge.
     std::array<std::atomic<int>, s2::kMidiLearnCount> learnCc_;
+    std::array<std::atomic<uint64_t>, 2> learnedCcMask_{}; // 128-bit mask of learned CCs
     std::array<uint8_t, 128> lastCcValue_{}; // previous value per CC (action rising edges)
     uint32_t ccCounter_ = 0;
     // MIDI program change: the current bank's values ("OxoProgramBank" from
@@ -69,6 +71,7 @@ private:
     // kPatchNavTokenParamId.
     s2::ProgramLibraryMailbox library_;
     std::atomic<uint64_t> programPosition_{s2::PackProgramPosition(-1, -1)};
+    uint32_t navCounter_ = 0; // audio thread only (1..7 via NextLibrarySwitchCounter)
     std::atomic<bool> programChangeOn_{false}; // menu > Program change ("OxoProgramChangeOn", settings.json)
     uint64_t sentVoices_ = 0; // last voice activity reported (kVoiceStateParamIdBase)
     s2::Synth synth_;

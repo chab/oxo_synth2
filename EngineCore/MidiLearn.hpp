@@ -17,6 +17,7 @@
 
 #include <array>
 #include <cctype>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -48,6 +49,19 @@ inline constexpr bool IsLearnable(int id) { return IsLearnableValue(id) || IsLea
 // panic / loop jumps: learned, the armed control took the transport's
 // All Notes Off (CC 123) when Live stopped.
 inline constexpr bool IsLearnableCC(int cc) { return cc >= 1 && cc <= 119; }
+
+// 128-bit mask of CCs currently assigned to at least one learn target, so the
+// audio thread skips the 102-target scan on unlearned CCs.
+inline void BuildLearnedCcMask(const MidiLearnTable &table, uint64_t &lo, uint64_t &hi) {
+    lo = 0;
+    hi = 0;
+    for (int id = 0; id < kMidiLearnCount; ++id) {
+        const int cc = table[size_t(id)];
+        if (!IsLearnable(id) || !IsLearnableCC(cc)) continue;
+        if (cc < 64) lo |= uint64_t(1) << cc;
+        else hi |= uint64_t(1) << (cc - 64);
+    }
+}
 
 // MIDI buttons usually send 127 on press and 0 on release: an action fires
 // only on the way up, so holding the button never retriggers.

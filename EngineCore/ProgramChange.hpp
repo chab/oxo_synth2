@@ -9,6 +9,7 @@
 
 #include "PatchLibrary.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -135,18 +136,19 @@ inline int StepProgramIndex(const ProgramLibraryValues &lib, int bank, int slot,
     if (e.empty() || direction == 0) return -1;
     if (bank < 0) return direction > 0 ? 0 : int(e.size()) - 1;
     if (direction > 0) {
-        for (size_t i = 0; i < e.size(); ++i) {
-            if (slot < 0 ? e[i].bank >= bank : (e[i].bank > bank || (e[i].bank == bank && e[i].slot > slot)))
-                return int(i);
-        }
-        return 0;
+        const auto it = std::lower_bound(e.begin(), e.end(), std::pair<int, int>{bank, slot},
+                                         [](const ProgramLibraryEntry &x, const std::pair<int, int> &k) {
+                                             if (k.second < 0) return x.bank < k.first;
+                                             return x.bank < k.first || (x.bank == k.first && x.slot <= k.second);
+                                         });
+        return it != e.end() ? int(it - e.begin()) : 0;
     }
-    for (size_t i = e.size(); i > 0; --i) {
-        if (slot < 0 ? e[i - 1].bank <= bank
-                     : (e[i - 1].bank < bank || (e[i - 1].bank == bank && e[i - 1].slot < slot)))
-            return int(i - 1);
-    }
-    return int(e.size()) - 1;
+    const auto it = std::lower_bound(e.begin(), e.end(), std::pair<int, int>{bank, slot},
+                                     [](const ProgramLibraryEntry &x, const std::pair<int, int> &k) {
+                                         if (k.second < 0) return x.bank <= k.first;
+                                         return x.bank < k.first || (x.bank == k.first && x.slot < k.second);
+                                     });
+    return it != e.begin() ? int((it - e.begin()) - 1) : int(e.size()) - 1;
 }
 
 // Current library program position for the audio thread (UI -> DSP):
@@ -164,13 +166,18 @@ inline ProgramPosition UnpackProgramPosition(uint64_t p) {
     return {int32_t(uint32_t(p >> 32)), int32_t(uint32_t(p))};
 }
 
-// Audio thread -> UI result of a learned previous / next patch action:
-// bank index (16 bits) << 8 | slot (7 bits) << 1 | counter LSB (1 bit).
-// 24 bits so the value survives hosts that store normalized parameters as
-// float (24-bit mantissa), e.g. Carla.
+// Audio thread -> UI result of a cross-bank library switch:
+// counter (3 bits, 1..7, never 0) << 21 | bank (14 bits, 0..16383) << 7 | slot (7 bits).
+// 24 bits total so the value survives hosts that store normalized parameters
+// as IEEE-754 float (24-bit mantissa), e.g. Carla, and never collides with
+// an uninitialized 0.0 parameter value.
+inline uint32_t NextLibrarySwitchCounter(uint32_t &counter) {
+    counter = (counter % 7u) + 1u;
+    return counter;
+}
 inline uint64_t PackLibrarySwitchToken(uint32_t counter, int bank, int slot) {
-    return (uint64_t(uint32_t(bank) & 0xFFFF) << 8) | (uint64_t(uint32_t(slot) & 127) << 1) |
-           uint64_t(counter & 1);
+    return (uint64_t(counter & 7u) << 21) | (uint64_t(uint32_t(bank) & 0x3FFFu) << 7) |
+           uint64_t(uint32_t(slot) & 127u);
 }
 struct LibrarySwitchToken {
     uint32_t counter = 0;
@@ -178,7 +185,7 @@ struct LibrarySwitchToken {
     int32_t slot = -1;
 };
 inline LibrarySwitchToken UnpackLibrarySwitchToken(uint64_t token) {
-    return {uint32_t(token & 1), int32_t((token >> 8) & 0xFFFF), int32_t((token >> 1) & 127)};
+    return {uint32_t((token >> 21) & 7u), int32_t((token >> 7) & 0x3FFFu), int32_t(token & 127u)};
 }
 
 // Flat binary for the VST3 message carrying ProgramLibraryValues.

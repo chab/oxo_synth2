@@ -205,7 +205,7 @@ tresult PLUGIN_API OxoSynth2Controller::setParamNormalized(Vst::ParamID tag, Vst
     if (navigated) {
         const s2::LibrarySwitchToken t =
             s2::UnpackLibrarySwitchToken(uint64_t(std::llround(value * kPatchNavTokenScale)));
-        AdoptLibraryProgram(t.bank, t.slot);
+        if (t.counter != 0) AdoptLibraryProgram(t.bank, t.slot);
     }
     return result;
 }
@@ -264,15 +264,17 @@ void OxoSynth2Controller::ProgramChanged(const s2::LibraryProgram &program) {
     if (program.slot >= 0) EditControllerEx1::setParamNormalized(kProgramParamId, program.slot / 127.0);
 }
 
-void OxoSynth2Controller::ProgramLibraryChanged(const s2::ProgramLibraryValues &library) {
+bool OxoSynth2Controller::ProgramLibraryChanged(const s2::ProgramLibraryValues &library) {
     const std::vector<uint8_t> bytes = s2::EncodeProgramLibrary(library);
+    bool sent = false;
     if (Vst::IMessage *message = allocateMessage()) {
         message->setMessageID("OxoProgramLibrary");
         if (Vst::IAttributeList *attributes = message->getAttributes())
             attributes->setBinary("library", bytes.data(), uint32(bytes.size()));
-        sendMessage(message);
+        sent = sendMessage(message) == kResultOk;
         message->release();
     }
+    return sent;
 }
 
 void OxoSynth2Controller::ProgramPositionChanged(const s2::ProgramPosition &position) {

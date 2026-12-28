@@ -42,7 +42,7 @@ public:
     void GroupEdit(bool begin) override { begin ? startGroupEdit() : finishGroupEdit(); }
     void PatchNameChanged(const std::string &name) override;
     void ProgramChanged(const s2::LibraryProgram &program) override;
-    void ProgramLibraryChanged(const s2::ProgramLibraryValues &library) override;
+    bool ProgramLibraryChanged(const s2::ProgramLibraryValues &library) override;
     void ProgramPositionChanged(const s2::ProgramPosition &position) override;
     void ThemeChanged(const std::string &theme) override;
     void EditorZoomChanged(int32_t zoom) override;

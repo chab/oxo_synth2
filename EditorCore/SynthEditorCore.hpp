@@ -54,7 +54,7 @@ public:
     // library position (VST3 message "OxoProgramPosition"; AUv3: atomic), and
     // the UI's adoption after the DSP stepped (bank index + slot from the
     // navigation token / atomics).
-    virtual void ProgramLibraryChanged(const s2::ProgramLibraryValues &) {}
+    virtual bool ProgramLibraryChanged(const s2::ProgramLibraryValues &) { return false; }
     virtual void ProgramPositionChanged(const s2::ProgramPosition &) {}
     // Menu > Program change (storage::LoadProgramChange): the DSP plays or
     // ignores program changes; the setter also saves the preference.
@@ -115,9 +115,8 @@ public:
         const int rev = library_.Revision();
         if (libSentMapped_ && rev > 0 && rev == libSentRevision_) return;
         library_.EnsureScanned();
-        libSentMapped_ = true;
         libSentRevision_ = library_.Revision();
-        ProgramLibraryChanged(s2::ReadProgramLibrary(library_.Library()));
+        libSentMapped_ = ProgramLibraryChanged(s2::ReadProgramLibrary(library_.Library()));
         SyncProgramPosition(true);
     }
     void ResendProgramLibrary() { // e.g. the DSP just became reachable

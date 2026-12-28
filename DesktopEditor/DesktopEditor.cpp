@@ -2008,8 +2008,8 @@ void DesktopEditor::updateHover(float x,float y) {
             nextChrome=8; // Exit MIDI Learn
         else if(y>=484.f && y<=554.f) {
             if(x>=492.f && x<542.f) nextChrome=y<518.f ? 5 : y>=522.f ? 6 : 0;
-            else if(x>=420.f && x<448.f && y>=495.f && y<515.f) nextChrome=3;
-            else if(x>=449.f && x<473.f && y>=495.f && y<515.f) nextChrome=4;
+            else if(!midiLearn_ && x>=420.f && x<448.f && y>=495.f && y<515.f) nextChrome=3;
+            else if(!midiLearn_ && x>=449.f && x<473.f && y>=495.f && y<515.f) nextChrome=4;
         }
         if(nextChrome==0 && !midiLearn_) { // learn mode: the hotspots take the clicks
             // Match mouseDown's reverse draw order so overlapping hit areas

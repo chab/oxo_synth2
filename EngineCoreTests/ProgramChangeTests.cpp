@@ -148,12 +148,15 @@ OXO_TEST(ProgramLibrarySnapshotAndStepping) {
     OXO_EXPECT(pos.bank == 12345 && pos.slot == 127);
     const ProgramPosition none = UnpackProgramPosition(PackProgramPosition(-1, -1));
     OXO_EXPECT(none.bank == -1 && none.slot == -1);
-    const LibrarySwitchToken t = UnpackLibrarySwitchToken(PackLibrarySwitchToken(0x1ABC, 0xBEEF, 101));
-    OXO_EXPECT(t.counter == 0 && t.bank == 0xBEEF && t.slot == 101);
-    const LibrarySwitchToken wrap = UnpackLibrarySwitchToken(PackLibrarySwitchToken(0x2001, 3, 4));
-    OXO_EXPECT(wrap.counter == 1 && wrap.bank == 3 && wrap.slot == 4);
+    uint32_t navCounter = 0;
+    for (int i = 0; i < 16; ++i) {
+        const uint32_t c = NextLibrarySwitchCounter(navCounter);
+        OXO_EXPECT(c >= 1 && c <= 7); // never 0 (0 = uninitialized parameter)
+    }
+    const LibrarySwitchToken t = UnpackLibrarySwitchToken(PackLibrarySwitchToken(3, 12345, 101));
+    OXO_EXPECT(t.counter == 3 && t.bank == 12345 && t.slot == 101);
     // Exact through a float normalized parameter (24-bit token).
-    const uint64_t token = PackLibrarySwitchToken(1, 0xFFFF, 127);
+    const uint64_t token = PackLibrarySwitchToken(7, 16383, 127);
     OXO_EXPECT_EQ(token, (uint64_t(1) << 24) - 1);
     const float normalized = float(token) / float(1 << 24);
     OXO_EXPECT_EQ(uint64_t(std::llround(double(normalized) * double(1 << 24))), token);
