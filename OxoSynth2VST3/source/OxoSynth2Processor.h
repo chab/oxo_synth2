@@ -3,6 +3,7 @@
 #include "MtsEspClient.hpp"
 #include "EngineCore/PatchLibrary.hpp"
 #include "EngineCore/ProgramChange.hpp"
+#include "EngineCore/BankSelect.hpp"
 #include "EngineCore/Sy1Codec.hpp"
 #include "EngineCore/Synth.hpp"
 #include "pluginterfaces/vst/ivstevents.h"
@@ -60,6 +61,7 @@ private:
     s2::ProgramMailbox programs_;
     uint32_t programCounter_ = 0;
     std::atomic<bool> programChangeOn_{false}; // menu > Program change ("OxoProgramChangeOn", settings.json)
+    s2::BankSelect bankSelect_{}; // MIDI bank select (CC 0 = MSB, CC 32 = LSB)
     uint64_t sentVoices_ = 0; // last voice activity reported (kVoiceStateParamIdBase)
     s2::Synth synth_;
     MtsEspClient mtsEsp_;

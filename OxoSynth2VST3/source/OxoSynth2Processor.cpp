@@ -215,8 +215,13 @@ void OxoSynth2Processor::applyParameter(Vst::ParamID id, double normalized, int3
     } else if (id >= kCcParamIdBase && id < kCcParamIdBase + 128) {
         const int cc = int(id - kCcParamIdBase);
         const int v = std::clamp(int(std::lround(normalized * 127.0)), 0, 127);
+        if (s2::IsBankSelectCC(cc)) { // Bank Select MSB / LSB (MIDI 1.0)
+            if (cc == s2::kBankSelectMsbCc) bankSelect_.SetMSB(v); else bankSelect_.SetLSB(v);
+            if (bankSelect_.Complete() && programChangeOn_.load(std::memory_order_relaxed))
+                AddOutputPoint(out, kBankSelectParamId, offset, double(bankSelect_.Index()) / kBankSelectTokenScale);
+            return;
+        }
         synth_.ControlChange(cc, v);
-        if (cc == 0) return;
         for (int p = 0; p < s2::kParamCount; ++p) {
             if (learnCc_[p].load(std::memory_order_relaxed) != cc) continue;
             const int32_t native = s2::ScaledValueForCC(p, v);

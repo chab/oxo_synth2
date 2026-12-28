@@ -92,6 +92,10 @@ tresult PLUGIN_API OxoSynth2Controller::initialize(FUnknown *context) {
     token.id = kProgramTokenParamId;
     UString(token.title, str16BufferSize(Vst::String128)).fromAscii("Program Changed");
     parameters.addParameter(token);
+    token.id = kBankSelectParamId;
+    UString(token.title, str16BufferSize(Vst::String128)).fromAscii("Bank Select");
+    token.flags = Vst::ParameterInfo::kIsHidden | Vst::ParameterInfo::kIsReadOnly;
+    parameters.addParameter(token);
     // MIDI program change (see OxoSynth2CIDs.h): names from ProgramBankChanged.
     auto *programs = new Vst::ProgramList(STR16("Program"), kProgramParamId, Vst::kRootUnitId);
     const s2::ProgramBankPatches empty;
@@ -195,6 +199,7 @@ tresult PLUGIN_API OxoSynth2Controller::setParamNormalized(Vst::ParamID tag, Vst
     const bool switched = tag == kProgramTokenParamId && value != getParamNormalized(tag);
     const tresult result = EditControllerEx1::setParamNormalized(tag, value);
     if (switched) AdoptProgramChange(int(std::lround(value * kProgramTokenScale)) & 127);
+    if (tag == kBankSelectParamId) BankSelect(int(std::lround(value * kBankSelectTokenScale)));
     return result;
 }
 

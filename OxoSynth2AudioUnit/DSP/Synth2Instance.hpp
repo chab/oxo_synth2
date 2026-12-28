@@ -8,6 +8,7 @@
 #include "EditorCore/State.hpp"
 #include "EditorCore/Storage.hpp"
 #include "EditorCore/SynthEditorCore.hpp"
+#include "EngineCore/BankSelect.hpp"
 #include "EngineCore/MidiLearn.hpp"
 #include "EngineCore/Synth.hpp"
 
@@ -194,8 +195,8 @@ private:
     // MIDI learn (Oxo Simple's model, same as the VST3 processor): a learned
     // CC drives its parameters; every CC bumps the "a CC arrived" token.
     void ControlChange(int cc, int value) {
+        if (s2::IsBankSelectCC(cc)) { BankSelectMsg(cc, value); return; }
         synth_.ControlChange(cc, value);
-        if (cc == 0) return;
         for (int p = 0; p < s2::kParamCount; ++p) {
             if (learnCc_[size_t(p)].load(std::memory_order_relaxed) != cc) continue;
             const int32_t native = s2::ScaledValueForCC(p, value);
@@ -204,6 +205,17 @@ private:
         }
         ccCounter_ = (ccCounter_ + 1) & 0x1FFF;
         lastCc_.store(int32_t((ccCounter_ << 7) | uint32_t(cc)), std::memory_order_relaxed);
+    }
+
+    // MIDI bank select (EngineCore/BankSelect.hpp): CC 0 = MSB, CC 32 = LSB;
+    // the select's index is recorded for the UI side (PollBankSelect adopts
+    // the switch: the current bank becomes the selected one).
+    void BankSelectMsg(int cc, int value) {
+        if (cc == s2::kBankSelectMsbCc) bankSelect_.SetMSB(value);
+        else bankSelect_.SetLSB(value);
+        if (!bankSelect_.Complete()) return;
+        if (!programChangeOn_.load(std::memory_order_relaxed)) return; // the setting gates bank select too
+        SetBankSelect(bankSelect_.Index());
     }
 
     // MIDI program change: that slot of the current bank (EngineCore/
@@ -232,6 +244,7 @@ private:
     s2::ProgramMailbox programs_;          // the current bank's values (UI -> render)
     std::atomic<int32_t> programToken_{0}; // render -> UI: (counter << 7) | slot
     std::atomic<bool> programChangeOn_{false}; // menu > Program change (settings.json)
+    s2::BankSelect bankSelect_{}; // MIDI bank select (MSB / LSB)
     uint32_t programCounter_ = 0;          // audio thread
     int32_t seenProgramToken_ = 0;         // UI thread
     std::vector<float> scratchL_, scratchR_;

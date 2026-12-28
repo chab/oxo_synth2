@@ -27,11 +27,12 @@ inline constexpr bool IsLearnable(int id) {
     return id >= 0 && id < kParamCount && kParams[id].max - kParams[id].min <= 4096;
 }
 
-// CC 1..119. 120..127 are channel mode messages (All Sound Off, Reset All
-// Controllers, All Notes Off...) that hosts send by themselves on stop /
-// panic / loop jumps: learned, the armed control took the transport's
-// All Notes Off (CC 123) when Live stopped.
-inline constexpr bool IsLearnableCC(int cc) { return cc >= 1 && cc <= 119; }
+// CC 1..119 except CC 32 (Bank Select LSB, MIDI 1.0 bank select): 120..127
+// are channel mode messages (All Sound Off, Reset All Controllers, All
+// Notes Off...) that hosts send by themselves on stop / panic / loop jumps:
+// learned, the armed control took the transport's All Notes Off (CC 123)
+// when Live stopped.
+inline constexpr bool IsLearnableCC(int cc) { return cc >= 1 && cc <= 119 && cc != 32; }
 
 // Absolute pickup: 0..127 -> [min..max], linear, rounded to nearest.
 inline int32_t ScaledValueForCC(int id, int cc7) {

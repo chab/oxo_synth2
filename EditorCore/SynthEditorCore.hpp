@@ -5,6 +5,7 @@
 // hooks handed to the SwiftUI editor. A wrapper subclasses it and provides
 // parameter access + MIDI learn storage. UI thread only.
 
+#include "EngineCore/BankSelect.hpp"
 #include "EngineCore/InitPatch.hpp"
 #include "EngineCore/MidiLearn.hpp"
 #include "EngineCore/ParamFormat.hpp"
@@ -20,6 +21,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <fstream>
 #include <string>
 
@@ -98,7 +100,7 @@ public:
     // follows through AdoptProgramChange.
     // Re-reads the bank when it or the library changed.
     void SyncProgramBank() {
-        if (program_.slot >= 0) pcBank_ = program_.bank, pcKnown_ = true;
+        if (!program_.bank.empty()) pcBank_ = program_.bank, pcKnown_ = true;
         if (!pcKnown_ || (pcSent_ && pcRead_ == pcBank_ && pcRevision_ == library_.Revision())) return;
         pcPatches_ = s2::ReadProgramBank(library_.Root(), library_.Factory(), pcBank_);
         pcRead_ = pcBank_, pcRevision_ = library_.Revision();
@@ -119,6 +121,27 @@ public:
         ++serial_;
     }
     const s2::ProgramBankPatches &CurrentProgramBank() const { return pcPatches_; }
+
+    // Bank select (MIDI CC 0 / CC 32, EngineCore/BankSelect.hpp): the
+    // bank at `index` (0-based) becomes the current bank; the current
+    // program becomes none in it (SetProgram({bank, -1}) re-reads the
+    // bank and hands its values to the DSP).
+    bool BankSelect(int index) {
+        if (index < 0 || size_t(index) >= library_.Library().Banks().size()) return false;
+        const std::string rel = ProgramBank(size_t(index));
+        if (program_.bank == rel) return true;
+        SetProgram({rel, -1});
+        return true;
+    }
+    // The bank select recorded by the audio side (the index, or -1):
+    // adopt it (BankSelect) on the next poll.
+    void SetBankSelect(int index) { bankSelectIndex_.store(index, std::memory_order_release); }
+    void PollBankSelect() {
+        const int32_t index = bankSelectIndex_.load(std::memory_order_acquire);
+        if (index == seenBankSelectIndex_) return;
+        seenBankSelectIndex_ = index;
+        if (index >= 0) BankSelect(index);
+    }
 
     // The library program the sound came from (LCD "NNN:name" + bank line,
     // browser selection), none after Init / a patch file.
@@ -244,11 +267,13 @@ public:
         };
         h.patchName = [](void *c) {
             C(c)->PollProgramChange();
+            C(c)->PollBankSelect();
             return C(c)->patchName_.c_str();
         };
         h.setPatchName = [](void *c, const char *n) { C(c)->SetPatchName(n ? n : ""); };
         h.patchSerial = [](void *c) {
             C(c)->PollProgramChange();
+            C(c)->PollBankSelect();
             return C(c)->serial_;
         };
         h.patchText = [](void *c) { return C(c)->Keep(s2::WriteSy1(C(c)->CurrentPatch())); };
@@ -300,6 +325,7 @@ public:
         h.allNotesOff = [](void *c) { C(c)->AllNotesOff(); };
         h.loadedProgram = [](void *c, int32_t *bank, int32_t *slot) {
             C(c)->PollProgramChange();
+            C(c)->PollBankSelect();
             const s2::LibraryProgram &p = C(c)->program_;
             *bank = *slot = -1;
             if (p.slot < 0) return;
@@ -358,6 +384,10 @@ private:
     std::string pcBank_, pcRead_;
     int pcRevision_ = -1;
     s2::ProgramBankPatches pcPatches_;
+    // The bank select recorded by the audio side (the index, or -1) and
+    // the one already adopted.
+    std::atomic<int32_t> bankSelectIndex_{-1};
+    int32_t seenBankSelectIndex_ = -1;
     static SynthEditorCore *C(void *ctx) { return static_cast<SynthEditorCore *>(ctx); }
     const char *Keep(std::string s) {
         scratch_ = std::move(s);

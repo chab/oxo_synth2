@@ -35,5 +35,10 @@ inline constexpr double kVoiceStateScale = 65535.0;
 inline constexpr Steinberg::Vst::ParamID kProgramParamId = 1400; // also the program list ID
 inline constexpr Steinberg::Vst::ParamID kProgramTokenParamId = 1401;
 inline constexpr double kProgramTokenScale = double(1 << 20);
+// MIDI bank select: the processor accumulates the select (CC 0 = MSB,
+// CC 32 = LSB) and reports the selected index on this token; the
+// controller follows (BankSelect).
+inline constexpr Steinberg::Vst::ParamID kBankSelectParamId = 1402;
+inline constexpr double kBankSelectTokenScale = double(16384);
 
 } // namespace oxo
