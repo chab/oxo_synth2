@@ -63,32 +63,6 @@ void fill(Graphics& g, const Color& c, float x,float y,float w,float h) {
 void stroke(Graphics& g, const Color& c, float x,float y,float w,float h,float width=1) {
     Pen p(c,width); g.DrawRectangle(&p,x,y,w,h);
 }
-// Bank list order (UI only: hook indices, slot numbers and host state are
-// untouched): digits compare as numbers ("Bank 2" < "Bank 10"), letters
-// case-insensitively.
-bool NaturalLess(const std::wstring& a, const std::wstring& b) {
-    size_t i=0,j=0;
-    while(i<a.size() && j<b.size()) {
-        if(a[i]>=L'0' && a[i]<=L'9' && b[j]>=L'0' && b[j]<=L'9') {
-            const size_t ai=i,bj=j;
-            while(i<a.size() && a[i]>=L'0' && a[i]<=L'9') ++i;
-            while(j<b.size() && b[j]>=L'0' && b[j]<=L'9') ++j;
-            size_t nzA=ai,nzB=bj;
-            while(nzA<i && a[nzA]==L'0') ++nzA;
-            while(nzB<j && b[nzB]==L'0') ++nzB;
-            const size_t la=i-nzA,lb=j-nzB;
-            if(la!=lb) return la<lb;
-            for(size_t k=0;k<la;k++) if(a[nzA+k]!=b[nzB+k]) return a[nzA+k]<b[nzB+k];
-            // Stable equal-value tie break: fewer leading zeroes first.
-            if(i-ai!=j-bj) return i-ai<j-bj;
-        } else {
-            const wchar_t ac=wchar_t(std::towlower(a[i])),bc=wchar_t(std::towlower(b[j]));
-            if(ac!=bc) return ac<bc;
-            ++i;++j;
-        }
-    }
-    return i==a.size() && j!=b.size();
-}
 } // namespace
 
 // Text is drawn as antialiased outlines in design-space coordinates: unlike
@@ -379,6 +353,10 @@ void DesktopEditor::attachedToParent() {
     // scan has produced a usable revision (large libraries took ~1 min).
     const int revision=hooks_.libraryRevision ? hooks_.libraryRevision(hooks_.ctx) : 0;
     if(revision>0) { knownRevision_=revision; refreshBanks(); }
+    if(hooks_.patchSerial) {
+        const int serial=hooks_.patchSerial(hooks_.ctx);
+        if(serial!=knownSerial_) { knownSerial_=serial; syncTheme(); syncProgram(); }
+    }
     // As the Mac editor: rescan in the background on every open, so banks
     // changed in Explorer (or zips dropped in) show up by themselves; the
     // saved index keeps the list usable meanwhile, the poll swaps it in.
@@ -739,6 +717,8 @@ void DesktopEditor::buildLearnRects() {
         const RectF was=r;
         RectF::Union(r,was,own);
     }
+    // The < > arrows are chrome, not panel controls (Swift: PanelButton.learnable).
+    for(int i=0;i<2;i++) learnRects_[size_t(s2::kPrevPatchLearnId+i)]=chromeRect(3+i);
     for(int id=0;id<kLearnCount;id++) {
         RectF& r=learnRects_[size_t(id)];
         if(r.Width<=0) continue;
@@ -1174,12 +1154,15 @@ void DesktopEditor::drawDynamic(Graphics& g) {
     if(midiLearn_ && !browser_) drawLearn(g);
     for(const int id:{3,4,5,6})
         if(hoveredChrome_==id) drawChrome(g,id,true);
-    if(visible(kLcdRect)) {
+    if(visible(kLcdRect) || (browser_ && visible(kBrowserRect))) {
         int loadedBank=-1,loadedSlot=-1;
         if(knownRevision_>0 && hooks_.loadedProgram)
             hooks_.loadedProgram(hooks_.ctx,&loadedBank,&loadedSlot);
         loadedBankForPaint_=loadedBank;
         loadedSlotForPaint_=loadedSlot;
+    }
+    if(visible(kLcdRect)) {
+        const int loadedBank=loadedBankForPaint_,loadedSlot=loadedSlotForPaint_;
         const int prefix=(loadedSlot>=0 ? loadedSlot+1 : 0);
         wchar_t formattedNumber[16];
         if(prefix) std::swprintf(formattedNumber,16,L"%03d: ",prefix);
@@ -1289,14 +1272,11 @@ void DesktopEditor::refreshBanks() {
         selectedBank_=bankBySource(previousSelection);
         if(selectedBank_<0) selectedSlot_=-1;
     }
+    const bool hadBank=selectedBank_>=0;
+    // PatchLibrary::Scan already sorts banks canonically with s2::NaturalLess
+    // (factory first), so keeping hook order ensures NN: matches MIDI Bank Select.
     bankOrder_.resize(banks_.size());
     std::iota(bankOrder_.begin(),bankOrder_.end(),0);
-    std::stable_sort(bankOrder_.begin(),bankOrder_.end(),[this](int a,int b) {
-        // The read-only factory bank stays first.
-        if(a==0 && banks_[size_t(a)].readOnly) return true;
-        if(b==0 && banks_[size_t(b)].readOnly) return false;
-        return NaturalLess(banks_[size_t(a)].wideName,banks_[size_t(b)].wideName);
-    });
     int loadedBank=-1,loadedSlot=-1;
     if(hooks_.loadedProgram) hooks_.loadedProgram(hooks_.ctx,&loadedBank,&loadedSlot);
     if(selectedBank_==-1 && loadedBank>=0) selectedBank_=loadedBank;
@@ -1321,6 +1301,10 @@ void DesktopEditor::refreshBanks() {
         auto it=std::find(slots.begin(),slots.end(),"");
         selectedSlot_=it==slots.end()?0:int(it-slots.begin());
     }
+    if(!hadBank && selectedBank_>=0) {
+        scrollBankIntoView(selectedBank_);
+        scrollSlotIntoView(selectedBank_,selectedSlot_);
+    }
     bankScroll_=std::clamp(bankScroll_,0,std::max(0,bankRowCount()-20));
     repaint();
 }
@@ -1342,7 +1326,36 @@ int DesktopEditor::bankRowOf(int bank) const {
 }
 void DesktopEditor::scrollBankIntoView(int bank) {
     const int row=bankRowOf(bank);
-    if(row>=0 && (row<bankScroll_ || row>=bankScroll_+20)) bankScroll_=std::max(0,row-19);
+    if(row<0) return;
+    const int prev=bankScroll_;
+    if(row<bankScroll_) bankScroll_=row;
+    else if(row>=bankScroll_+20) bankScroll_=row-19;
+    bankScroll_=std::clamp(bankScroll_,0,std::max(0,bankRowCount()-20));
+    if(bankScroll_!=prev) resetBankTip();
+}
+void DesktopEditor::scrollSlotIntoView(int bank,int slot) {
+    if(bank<0 || bank>=int(banks_.size()) || slot<0) return;
+    const int count=int(banks_[size_t(bank)].slots.size());
+    if(slot>=count) return;
+    const int rows=std::max(1,(count+3)/4), row=slot%rows;
+    if(row<slotScroll_) slotScroll_=row;
+    else if(row>=slotScroll_+20) slotScroll_=row-19;
+    slotScroll_=std::clamp(slotScroll_,0,std::max(0,rows-20));
+}
+void DesktopEditor::syncProgram() {
+    if(knownRevision_<=0 || writing_ || !hooks_.loadedProgram) return;
+    int loadedBank=-1,loadedSlot=-1;
+    hooks_.loadedProgram(hooks_.ctx,&loadedBank,&loadedSlot);
+    if(loadedBank>=0 && loadedBank<int(banks_.size()) && loadedSlot>=0) {
+        const bool bankChanged=loadedBank!=selectedBank_;
+        if(bankChanged) slotScroll_=0;
+        selectedBank_=loadedBank;
+        selectedSlot_=loadedSlot;
+        if(bankChanged) scrollBankIntoView(loadedBank);
+        scrollSlotIntoView(loadedBank,loadedSlot);
+    } else {
+        selectedSlot_=-1;
+    }
 }
 int DesktopEditor::bankBySource(const std::string& source) const {
     for(size_t i=0;i<banks_.size();i++) if(banks_[i].source==source) return int(i);
@@ -1379,6 +1392,7 @@ void DesktopEditor::openBrowser(bool writing) {
     if(hooks_.startLibraryScan) hooks_.startLibraryScan(hooks_.ctx);
     refreshBanks();
     scrollBankIntoView(selectedBank_); // as the list's scrollTo(currentBank)
+    scrollSlotIntoView(selectedBank_,selectedSlot_);
     updateEditControl();
     takeKeyFocus();
     repaint();
@@ -1506,10 +1520,10 @@ bool DesktopEditor::showLibraryMenu(float x,float y,int screenX,int screenY) {
     });
     return true;
 }
-// The bank's number in the list ("NN:"), as the browser shows it.
+// The bank's 1-based number in the list ("01:", "02:", ...), matching patches.
 int DesktopEditor::displayBankNumber(int bank) const {
     const int row=bankRowOf(bank);
-    return row>=0 ? row : bank;
+    return (row>=0 ? row : bank)+1;
 }
 bool DesktopEditor::isVersionBox(float x,float y) const {
     return x>=versionLeft_ && x<762.f && y>=2.f && y<31.f;
@@ -1562,7 +1576,7 @@ void DesktopEditor::drawBrowser(Graphics& g) {
         int count=0;
         if(bi>=0)
             for(const auto& slot:banks_[size_t(bi)].slots)if(!slot.empty())++count;
-        wchar_t prefix[12];std::swprintf(prefix,12,L"%02d:",visual);
+        wchar_t prefix[12];std::swprintf(prefix,12,L"%02d:",visual+1);
         const Color bankText=bi==selectedBank_?selectionInk:nameInk;
         // the bank to be made has no number yet
         text(g,isNewUser?L"--:":prefix,12,ry,27,18,10.5f,
@@ -1748,8 +1762,7 @@ void DesktopEditor::loadSlot(int bank,int slot) {
     if(bank!=selectedBank_) slotScroll_=0;
     selectedBank_=bank;selectedSlot_=slot;
     scrollBankIntoView(bank);
-    const int rows=std::max(1,(int(banks_[size_t(bank)].slots.size())+3)/4), row=slot%rows;
-    if(row<slotScroll_) slotScroll_=row; else if(row>=slotScroll_+20) slotScroll_=row-19;
+    scrollSlotIntoView(bank,slot);
     repaint();
 }
 
@@ -2006,8 +2019,8 @@ void DesktopEditor::updateHover(float x,float y) {
             nextChrome=8; // Exit MIDI Learn
         else if(y>=484.f && y<=554.f) {
             if(x>=492.f && x<542.f) nextChrome=y<518.f ? 5 : y>=522.f ? 6 : 0;
-            else if(x>=420.f && x<448.f && y>=495.f && y<515.f) nextChrome=3;
-            else if(x>=449.f && x<473.f && y>=495.f && y<515.f) nextChrome=4;
+            else if(!midiLearn_ && x>=420.f && x<448.f && y>=495.f && y<515.f) nextChrome=3;
+            else if(!midiLearn_ && x>=449.f && x<473.f && y>=495.f && y<515.f) nextChrome=4;
         }
         if(nextChrome==0 && !midiLearn_) { // learn mode: the hotspots take the clicks
             // Match mouseDown's reverse draw order so overlapping hit areas
@@ -2053,22 +2066,9 @@ void DesktopEditor::mouseDown(float x,float y,bool doubleClick) {
         return;
     }
     if(midiLearn_ && x>=558.f && x<744.f && y>=488.f && y<512.f) {setLearn(false);return;}
-    if(y>=484 && y<=554) {
-        if(x>=492 && x<542) {
-            // write again while the write dialog is open = its Write (save
-            // in place: click, click)
-            if(y<518) {if(browser_ && writing_) commitWrite(); else openBrowser(true);return;}
-            POINT p;GetCursorPos(&p);showMainMenu(p.x,p.y);return;
-        }
-        if(x>=420 && x<473 && y<520) {stepPatch(x<448?-1:1);return;}
-        if(x>=50 && x<482) {browser_?closeBrowser():openBrowser(false);return;}
-    }
-    if(y<32 && x<100) {
-        POINT p;GetCursorPos(&p);showThemeMenu(p.x,p.y);return;
-    }
     // Learn mode: a hotspot takes the click (the controls under it stop
-    // taking input); the others (volume, ctrl src / assign menus) still work.
-    if(const int id=midiLearn_ ? learnHit(x,y) : -1; id>=0) {
+    // taking input); the others (write, menu, ctrl src / assign) still work.
+    if(const int id=(midiLearn_ && !browser_) ? learnHit(x,y) : -1; id>=0) {
         // A double click clears its CC; the control stays armed (the
         // first click of the pair armed it), like the mac / iPad editor.
         learnSelect(id);
@@ -2081,6 +2081,19 @@ void DesktopEditor::mouseDown(float x,float y,bool doubleClick) {
             invalidate(learnRects_[size_t(id)]);
         }
         return;
+    }
+    if(y>=484 && y<=554) {
+        if(x>=492 && x<542) {
+            // write again while the write dialog is open = its Write (save
+            // in place: click, click)
+            if(y<518) {if(browser_ && writing_) commitWrite(); else openBrowser(true);return;}
+            POINT p;GetCursorPos(&p);showMainMenu(p.x,p.y);return;
+        }
+        if(x>=420 && x<473 && y<520) {stepPatch(x<448?-1:1);return;}
+        if(x>=50 && x<482) {browser_?closeBrowser():openBrowser(false);return;}
+    }
+    if(y<32 && x<100) {
+        POINT p;GetCursorPos(&p);showThemeMenu(p.x,p.y);return;
     }
     for(auto it=controls_.rbegin();it!=controls_.rend();++it) {
         const auto& c=*it;
@@ -2459,18 +2472,18 @@ void DesktopEditor::tick() {
         invalidate(bankTipRect());
     }
     bool dirty=false;
-    if(hooks_.patchSerial) {
-        const int serial=hooks_.patchSerial(hooks_.ctx);
-        if(serial!=knownSerial_) {
-            knownSerial_=serial;syncTheme();dirty=true;
-        }
-    }
     // Poll even with the browser closed: the first full scan must finish
     // asynchronously, without any synchronous EnsureScanned() on startup.
     if(hooks_.libraryRevision) {
         const int revision=hooks_.libraryRevision(hooks_.ctx);
         if(revision!=knownRevision_) {
             knownRevision_=revision;refreshBanks();dirty=true;
+        }
+    }
+    if(hooks_.patchSerial) {
+        const int serial=hooks_.patchSerial(hooks_.ctx);
+        if(serial!=knownSerial_) {
+            knownSerial_=serial;syncTheme();syncProgram();dirty=true;
         }
     }
     // SynthModel.incomingCC: every new CC is consumed (none learned while

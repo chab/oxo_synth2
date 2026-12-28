@@ -1,5 +1,9 @@
 # Oxo Synth2 release notes
 
+## 1.1.13 (23) — 2026-12-28
+- Bank Select MIDI message (CC 0 MSB / CC 32 LSB)
+- MIDI Learn: 3 new targets (Master volume, previous/next patch buttons)
+
 ## 1.1.12 (22) — 2026-12-25
 - Mac/Win/Linux: opt-in MTS-ESP microtuning support (menu > MTS-ESP, off by default, saved per instance)
 

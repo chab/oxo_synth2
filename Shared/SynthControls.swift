@@ -204,7 +204,7 @@ private struct Learnable: ViewModifier {
         content
             .allowsHitTesting(!model.learnActive)
             .overlay {
-                if model.learnActive && id < SynthModel.paramCount {
+                if model.learnActive && id < SynthModel.learnCount {
                     let cc = model.learnTable[id]
                     let selected = model.learnSelection == id
                     ZStack {

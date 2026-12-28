@@ -62,7 +62,7 @@ struct BottomBar: View {
         guard let b = model.loadedBank ?? model.currentBank, b < model.banks.count else {
             return "click here to browse banks"
         }
-        return String(format: "%02d:%@", b, model.banks[b].leafName)
+        return String(format: "%02d:%@", b + 1, model.banks[b].leafName)
     }
 
     private var lcd: some View {
@@ -82,7 +82,9 @@ struct BottomBar: View {
                 .place(10, 6, 328, 26)
             HStack(spacing: 4 * scale) {
                 PanelButton(title: "◀", width: 36, height: 20) { model.step(-1) }
+                    .learnable(model, SynthModel.prevPatchID)
                 PanelButton(title: "▶", width: 36, height: 20) { model.step(1) }
+                    .learnable(model, SynthModel.nextPatchID)
             }
             .place(348, 9, 76, 20)
             Text(model.readout ?? bankLine)
@@ -400,7 +402,7 @@ struct PatchBrowserView: View {
         let info = model.banks[b]
         let selected = !newUserBank && b == model.currentBank
         let locked = model.writing && info.readOnly // the write dialog can't pick it
-        let number = String(format: "%02d:", b)
+        let number = String(format: "%02d:", b + 1)
         return bankLabel(number + info.leafName, tip: number + info.name, count: "\(info.count)", selected: selected)
         .overlay(Rectangle().strokeBorder(theme.displayText, lineWidth: dropBank == b ? 1.5 * scale : 0))
         .opacity(locked ? 0.35 : 1)

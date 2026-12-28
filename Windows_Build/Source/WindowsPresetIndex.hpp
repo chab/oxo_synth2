@@ -19,7 +19,7 @@
 namespace oxo::winindex {
 namespace fs = std::filesystem;
 
-inline constexpr char kMagic[] = "OxoSynth2PresetIndex01";
+inline constexpr char kMagic[] = "OxoSynth2PresetIndex02";
 inline constexpr unsigned kMaxBanks = 50000;
 inline constexpr unsigned kMaxName = 65536;
 inline constexpr std::uintmax_t kMaxIndexSize = 128 * 1024 * 1024;

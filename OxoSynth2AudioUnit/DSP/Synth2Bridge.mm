@@ -32,7 +32,15 @@ void HandleUmp(Synth2Instance *inst, const MIDIEventList &list) {
                 case 0x80: inst->Midi(status, index, (status & 0xF0) == 0x90 ? uint8_t(std::max<uint32_t>(1, data >> 25)) : 0); break;
                 case 0xB0: inst->Midi(status, index, uint8_t(data >> 25)); break;
                 case 0xD0: inst->Midi(status, uint8_t(data >> 25), 0); break;
-                case 0xC0: inst->Midi(status, uint8_t((data >> 24) & 0x7F), 0); break; // bank (if flagged) ignored
+                case 0xC0: {
+                    if (word & 1) { // MIDI 2.0 Program Change with Bank Valid flag
+                        const uint8_t ch = status & 0x0F;
+                        inst->Midi(uint8_t(0xB0 | ch), uint8_t(oxo::s2::kBankSelectMsbCc), uint8_t((data >> 8) & 0x7F));
+                        inst->Midi(uint8_t(0xB0 | ch), uint8_t(oxo::s2::kBankSelectLsbCc), uint8_t(data & 0x7F));
+                    }
+                    inst->Midi(status, uint8_t((data >> 24) & 0x7F), 0);
+                    break;
+                }
                 case 0xE0: {
                     const uint32_t v14 = data >> 18;
                     inst->Midi(status, uint8_t(v14 & 0x7F), uint8_t(v14 >> 7));
