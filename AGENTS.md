@@ -570,33 +570,65 @@ by CMake (major*65536 + minor*256 + patch, 65536 = 1.0); the iPad plist
   CC" token; 1301..1304 = voice activity for the panel's 2x16 grid (8
   voices x 2 bits each, `Synth::VoiceStates`: 0 idle, 1 releasing, 2 held;
   sent on change; AUv3: atomic after each render, hook `voiceStates`);
-  1402 = learned previous / next patch navigation token (`LibrarySwitchToken`;
-  AUv3: atomic `patchNavToken_`).
-- MIDI PROGRAM CHANGE (any channel; no bank select): program 0..127 =
-  slot 001..128 of the CURRENT bank = the last library program's bank
-  (Init / a patch file keep it; fresh instance: the startup bank); an
-  empty slot is ignored. `SynthEditorCore::SyncProgramBank` reads that
-  bank folder (`ReadProgramBank`, same slots as the browser) when the bank
-  or the library revision changes and hands the values to the DSP (VST3
-  message "OxoProgramBank", resent on `connect`; AUv3 in-process), which
-  switches by itself (`SwitchProgram` = a browser load: delay cleared, fade,
-  notes keep playing; editor closed too) and reports the slot (VST3: hidden
-  read-only token 1401 + output changes of the changed params; AUv3: atomic
-  polled by the hooks / EncodeState) → `AdoptProgramChange` (name, LCD,
-  session program). VST3 plumbing (hosts' standard): root unit with program
+  1402 = unified program-switch / patch-navigation token (`LibrarySwitchToken`,
+  24-bit float-exact, counter 1..7; `kCurrentBankToken` = 16383 for same-bank
+  PC, 0..16382 for cross-bank switches; AUv3: atomic `patchNavToken_`).
+- MIDI PROGRAM CHANGE & BANK SELECT (any channel): program 0..127 =
+  slot 001..128 of the current or Bank-Selected bank (Init / a patch file
+  keep the bank; fresh instance: Factory = bank `01`, MIDI Bank Select MSB 0
+  / LSB 0, matching 1-based DAWs and 1-based patch slots `001..128`); an empty slot or out-of-range bank is
+  ignored (no fallback). `SynthEditorCore::SyncProgramBank` reads the
+  current bank folder (`ReadProgramBank`, sharing `AssignSlotEntries` with
+  the browser) ONLY while `Program change` is ON, tags `ProgramBankValues`
+  with its `bankIndex`, and hands the values to the DSP (VST3 message
+  `"OxoProgramBank"`, resent on `connect`; AUv3 in-process), which switches
+  sample-accurately (`SwitchProgram` = a browser load: delay cleared, fade,
+  notes keep playing; editor closed too) and reports on unified token `1402`
+  (`kPatchNavTokenParamId` + output changes of changed params; AUv3: atomic
+  `patchNavToken_` polled by hooks / `EncodeState`) → `AdoptProgramChange` /
+  `AdoptLibraryProgram` (never calls `EnsureScanned` on the host UI thread;
+  decodes `LegacyToUtf8`; does not echo `OxoProgramPosition` back to the DSP).
+  VST3 plumbing (hosts' standard): root unit with program
   list 1400 ("NNN:name", "----" = empty, renamed on bank change +
   notifyProgramListChange), its kIsProgramChange parameter 1400 (not
   automatable, like the SDK sample), `getUnitByBus` = root for every
   channel. The AUv2 wrapper turns that list into AU factory presets (names
   as read at instantiation). AUv3: MIDI 1 0xC0 + UMP MIDI 2.0 program change.
   MENU > PROGRAM CHANGE (checkmark, every platform): off = program
-  changes ignored by the DSP. Per-user preference `"programChange"`
-  (default FALSE: ignored until checked) in settings.json
-  (`storage::LoadProgramChange`), read by each instance when it starts (VST3 processor + controller, AUv3); the
-  toggle saves it and tells this instance's DSP (VST3 message
-  "OxoProgramChangeOn"), other open instances keep theirs until reloaded.
+  changes and Bank Select ignored by the DSP (zero disk I/O), while learned
+  prev/next stays active headless (fires on rising edge `< 64 -> >= 64`, so
+  toggle-mode hardware buttons step every other press). Per-user preference
+  `"programChange"` (default FALSE: ignored until checked) in settings.json
+  (`storage::LoadProgramChange`), read by each instance when it starts (VST3
+  processor + controller, AUv3); the toggle saves it and tells this instance's
+  DSP (VST3 message `"OxoProgramChangeOn"`), other open instances keep theirs
+  until reloaded.
+  MIDI 1.0 BANK SELECT (`EngineCore/BankSelect.hpp`, CC 0 MSB / CC 32 LSB,
+  both excluded from MIDI learn — any previously learned CC 32 mapping is
+  ignored on load): latches a 14-bit bank index `(MSB << 7) | LSB` (library
+  banks `0..16382`; `16383` reserved for `kCurrentBankToken`) for the
+  following Program Change (Bank Select alone never changes the active patch;
+  subsequent singular Program Changes stay in that bank until a new Bank
+  Select, a UI bank/program load, a learned step, stream reset, or turning
+  Program change off). If Bank Select targets `programs_->bankIndex`, the
+  switch is sample-accurate from `programs_` with zero disk I/O. VST3
+  sorts equal-offset inputs `CC 0 -> CC 32 -> Program Change -> other CCs /
+  host params -> Notes`; macOS AUv2 (`OxoSynth2VST3/CMakeLists.txt` patch on
+  generated `auwrapper.mm`) forwards UMP CC 0/32 and MIDI 2.0 Bank Valid;
+  AUv3 also honours MIDI 2.0 UMP Program Change Bank Valid. Cross-bank
+  switches and learned prev/next use on-demand disk loading
+  (`OnDemandLibraryLoader` + lock-free `RtSignal` + shared `WalkBankFolders`
+  with cooperative stop cancellation; VST3 starts the worker lazily in
+  `setActive(true)` so plugin scanning spawns 0 threads; zero `.sy1` parsing
+  at startup; constant ~51 KB for the single preloaded Bank Select bank;
+  rapid prev/next steps chain via worker cursor + `posEpoch_`).
+  `PatchLibrary::Scan` and `ScanBankDirs` share `WalkBankFolders` +
+  locale-independent UTF-8 `NaturalLess` ("Bank 10" after "Bank 9", Windows
+  cache bumped to `"OxoSynth2PresetIndex02"`) so browser `NN:` numbers match
+  MIDI Bank Select identically across macOS, iPad, Windows, and Linux.
   Hooks `programChange` / `setProgramChange`, LCD "program change: on/off".
-  Checks: `EngineCoreTests/ProgramChangeTests.cpp`, au_harness.
+  Checks: `EngineCoreTests/ProgramChangeTests.cpp`, `BankSelectTests.cpp`,
+  `MidiLearnTests.cpp`, au_harness.
 - STATE CHUNK (`EditorCore/State.hpp` `PluginState`; AUv3 fullState key
   "OXS2" = same bytes): `'OXS2'` + u32 version 4 + u32 master volume + i32
   program slot + u32 len + bank folder (relative to the library root) +

@@ -248,6 +248,51 @@ if(SMTG_MAC AND XCODE AND SMTG_ENABLE_AUV2_BUILDS)
         OXO_AUWRAPPER_TEXT "${OXO_AUWRAPPER_TEXT}")
     string(REPLACE "${OXO_AUWRAPPER_PRG_CALL}" "true" OXO_AUWRAPPER_TEXT "${OXO_AUWRAPPER_TEXT}")
     message(STATUS "[Oxo] patched auwrapper.mm: program count from the program parameter")
+    # MIDI 1.0 / 2.0 UMP Bank Select: auwrapper.mm's UMP handler drops CC 0 /
+    # CC 32 in onControlChange and ignores bankMSB / bankLSB in onProgramChange.
+    # Forward both to the processor's MIDI mapping proxies so macOS AUv2 hosts
+    # using UMP (e.g. Logic Pro) deliver Bank Select identically to VST3/AUv3.
+    set(OXO_AUWRAPPER_BS_CC_ANCHOR "				constexpr std::array ignored = {
+				    ControllerNumbers::kCtrlBankSelectMSB, ControllerNumbers::kCtrlDataEntryMSB,
+				    ControllerNumbers::kCtrlBankSelectLSB, ControllerNumbers::kCtrlDataEntryLSB,")
+    set(OXO_AUWRAPPER_BS_CC_PATCH "				// OXO SYNTH2: allow CC 0 / CC 32 Bank Select through to IMidiMapping.
+				constexpr std::array ignored = {
+				    ControllerNumbers::kCtrlDataEntryMSB,
+				    ControllerNumbers::kCtrlDataEntryLSB,")
+    string(FIND "${OXO_AUWRAPPER_TEXT}" "${OXO_AUWRAPPER_BS_CC_ANCHOR}" OXO_AUWRAPPER_BS_CC_POS)
+    if(OXO_AUWRAPPER_BS_CC_POS EQUAL -1)
+        message(FATAL_ERROR
+            "[Oxo] auwrapper.mm UMP onControlChange ignored list not found - re-check the "
+            "Bank Select patch in OxoSynth2VST3/CMakeLists.txt against ${OXO_AUWRAPPER_SRC}")
+    endif()
+    string(REPLACE "${OXO_AUWRAPPER_BS_CC_ANCHOR}" "${OXO_AUWRAPPER_BS_CC_PATCH}"
+        OXO_AUWRAPPER_TEXT "${OXO_AUWRAPPER_TEXT}")
+
+    set(OXO_AUWRAPPER_BS_PC_ANCHOR "				auto value =
+				    static_cast<ParamValue> (program) /
+				    static_cast<ParamValue> (w.programChangeInfos[channel].numPrograms - 1);
+				addParameterChange (pid, value);")
+    set(OXO_AUWRAPPER_BS_PC_PATCH "				// OXO SYNTH2: forward MIDI 2.0 UMP Bank Valid (option bit 0) before Program Change.
+				if ((options & 1) != 0 && !w.midiMappingCache.empty ())
+				{
+					addControllerChange (group, channel, ControllerNumbers::kCtrlBankSelectMSB,
+					                     static_cast<ParamValue> (bankMSB) / 127.0);
+					addControllerChange (group, channel, ControllerNumbers::kCtrlBankSelectLSB,
+					                     static_cast<ParamValue> (bankLSB) / 127.0);
+				}
+				auto value =
+				    static_cast<ParamValue> (program) /
+				    static_cast<ParamValue> (w.programChangeInfos[channel].numPrograms - 1);
+				addParameterChange (pid, value);")
+    string(FIND "${OXO_AUWRAPPER_TEXT}" "${OXO_AUWRAPPER_BS_PC_ANCHOR}" OXO_AUWRAPPER_BS_PC_POS)
+    if(OXO_AUWRAPPER_BS_PC_POS EQUAL -1)
+        message(FATAL_ERROR
+            "[Oxo] auwrapper.mm UMP onProgramChange body not found - re-check the "
+            "Bank Select patch in OxoSynth2VST3/CMakeLists.txt against ${OXO_AUWRAPPER_SRC}")
+    endif()
+    string(REPLACE "${OXO_AUWRAPPER_BS_PC_ANCHOR}" "${OXO_AUWRAPPER_BS_PC_PATCH}"
+        OXO_AUWRAPPER_TEXT "${OXO_AUWRAPPER_TEXT}")
+    message(STATUS "[Oxo] patched auwrapper.mm: UMP Bank Select CC 0/32 and MIDI 2.0 Bank Valid forwarded")
     file(WRITE "${OXO_AUWRAPPER_PATCHED}" "${OXO_AUWRAPPER_TEXT}")
 
     get_target_property(OXO_AUV2_SOURCES OxoSynth2AUv2 SOURCES)

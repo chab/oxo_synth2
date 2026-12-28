@@ -39,11 +39,14 @@ OXO_TEST(MidiLearnRoundTrip) {
     OXO_EXPECT_EQ(DecodeMidiLearn("{\"filter_freq\": 300}")[kFilterFreq], 0);
 }
 
-// Channel mode messages (120..127) are never learned: hosts send All Notes
-// Off (123) on stop, which took over the armed control.
+// Channel mode messages (120..127) and Bank Select (CC 0 MSB, CC 32 LSB) are
+// never learned.
 OXO_TEST(MidiLearnSkipsChannelModeMessages) {
     OXO_EXPECT(!IsLearnableCC(0));
     OXO_EXPECT(IsLearnableCC(1));
+    OXO_EXPECT(IsLearnableCC(31));
+    OXO_EXPECT(!IsLearnableCC(32));
+    OXO_EXPECT(IsLearnableCC(33));
     OXO_EXPECT(IsLearnableCC(119));
     OXO_EXPECT(!IsLearnableCC(120));
     OXO_EXPECT(!IsLearnableCC(123));
@@ -51,10 +54,12 @@ OXO_TEST(MidiLearnSkipsChannelModeMessages) {
     MidiLearnTable t{};
     t[kFilterFreq] = 123;
     t[kFilterRes] = 119;
+    t[kVolumeParamId] = 32;
     const MidiLearnTable back = DecodeMidiLearn(EncodeMidiLearn(t));
     OXO_EXPECT_EQ(back[kFilterFreq], 0);
     OXO_EXPECT_EQ(back[kFilterRes], 119);
-    OXO_EXPECT_EQ(DecodeMidiLearn("{\"filter_freq\": 123}")[kFilterFreq], 0);
+    OXO_EXPECT_EQ(back[kVolumeParamId], 0);
+    OXO_EXPECT_EQ(DecodeMidiLearn("{\"filter_freq\": 123, \"volume\": 32}")[kVolumeParamId], 0);
 }
 
 // Master volume (99) and previous / next patch actions (100 / 101) share the

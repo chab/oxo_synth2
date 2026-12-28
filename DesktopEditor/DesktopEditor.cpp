@@ -63,32 +63,6 @@ void fill(Graphics& g, const Color& c, float x,float y,float w,float h) {
 void stroke(Graphics& g, const Color& c, float x,float y,float w,float h,float width=1) {
     Pen p(c,width); g.DrawRectangle(&p,x,y,w,h);
 }
-// Bank list order (UI only: hook indices, slot numbers and host state are
-// untouched): digits compare as numbers ("Bank 2" < "Bank 10"), letters
-// case-insensitively.
-bool NaturalLess(const std::wstring& a, const std::wstring& b) {
-    size_t i=0,j=0;
-    while(i<a.size() && j<b.size()) {
-        if(a[i]>=L'0' && a[i]<=L'9' && b[j]>=L'0' && b[j]<=L'9') {
-            const size_t ai=i,bj=j;
-            while(i<a.size() && a[i]>=L'0' && a[i]<=L'9') ++i;
-            while(j<b.size() && b[j]>=L'0' && b[j]<=L'9') ++j;
-            size_t nzA=ai,nzB=bj;
-            while(nzA<i && a[nzA]==L'0') ++nzA;
-            while(nzB<j && b[nzB]==L'0') ++nzB;
-            const size_t la=i-nzA,lb=j-nzB;
-            if(la!=lb) return la<lb;
-            for(size_t k=0;k<la;k++) if(a[nzA+k]!=b[nzB+k]) return a[nzA+k]<b[nzB+k];
-            // Stable equal-value tie break: fewer leading zeroes first.
-            if(i-ai!=j-bj) return i-ai<j-bj;
-        } else {
-            const wchar_t ac=wchar_t(std::towlower(a[i])),bc=wchar_t(std::towlower(b[j]));
-            if(ac!=bc) return ac<bc;
-            ++i;++j;
-        }
-    }
-    return i==a.size() && j!=b.size();
-}
 } // namespace
 
 // Text is drawn as antialiased outlines in design-space coordinates: unlike
@@ -1291,14 +1265,10 @@ void DesktopEditor::refreshBanks() {
         selectedBank_=bankBySource(previousSelection);
         if(selectedBank_<0) selectedSlot_=-1;
     }
+    // PatchLibrary::Scan already sorts banks canonically with s2::NaturalLess
+    // (factory first), so keeping hook order ensures NN: matches MIDI Bank Select.
     bankOrder_.resize(banks_.size());
     std::iota(bankOrder_.begin(),bankOrder_.end(),0);
-    std::stable_sort(bankOrder_.begin(),bankOrder_.end(),[this](int a,int b) {
-        // The read-only factory bank stays first.
-        if(a==0 && banks_[size_t(a)].readOnly) return true;
-        if(b==0 && banks_[size_t(b)].readOnly) return false;
-        return NaturalLess(banks_[size_t(a)].wideName,banks_[size_t(b)].wideName);
-    });
     int loadedBank=-1,loadedSlot=-1;
     if(hooks_.loadedProgram) hooks_.loadedProgram(hooks_.ctx,&loadedBank,&loadedSlot);
     if(selectedBank_==-1 && loadedBank>=0) selectedBank_=loadedBank;
@@ -1508,10 +1478,10 @@ bool DesktopEditor::showLibraryMenu(float x,float y,int screenX,int screenY) {
     });
     return true;
 }
-// The bank's number in the list ("NN:"), as the browser shows it.
+// The bank's 1-based number in the list ("01:", "02:", ...), matching patches.
 int DesktopEditor::displayBankNumber(int bank) const {
     const int row=bankRowOf(bank);
-    return row>=0 ? row : bank;
+    return (row>=0 ? row : bank)+1;
 }
 bool DesktopEditor::isVersionBox(float x,float y) const {
     return x>=versionLeft_ && x<762.f && y>=2.f && y<31.f;
@@ -1564,7 +1534,7 @@ void DesktopEditor::drawBrowser(Graphics& g) {
         int count=0;
         if(bi>=0)
             for(const auto& slot:banks_[size_t(bi)].slots)if(!slot.empty())++count;
-        wchar_t prefix[12];std::swprintf(prefix,12,L"%02d:",visual);
+        wchar_t prefix[12];std::swprintf(prefix,12,L"%02d:",visual+1);
         const Color bankText=bi==selectedBank_?selectionInk:nameInk;
         // the bank to be made has no number yet
         text(g,isNewUser?L"--:":prefix,12,ry,27,18,10.5f,
@@ -2057,7 +2027,7 @@ void DesktopEditor::mouseDown(float x,float y,bool doubleClick) {
     if(midiLearn_ && x>=558.f && x<744.f && y>=488.f && y<512.f) {setLearn(false);return;}
     // Learn mode: a hotspot takes the click (the controls under it stop
     // taking input); the others (write, menu, ctrl src / assign) still work.
-    if(const int id=midiLearn_ ? learnHit(x,y) : -1; id>=0) {
+    if(const int id=(midiLearn_ && !browser_) ? learnHit(x,y) : -1; id>=0) {
         // A double click clears its CC; the control stays armed (the
         // first click of the pair armed it), like the mac / iPad editor.
         learnSelect(id);

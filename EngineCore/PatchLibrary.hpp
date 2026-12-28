@@ -185,16 +185,83 @@ inline std::filesystem::path UniquePath(const std::filesystem::path &p) {
     }
 }
 
-// Visible entries of a folder, in name order. Entries keep the listing's
-// file type, so is_directory() costs no stat (big libraries).
+// Decode one UTF-8 code point (invalid bytes fall back to the raw byte) and
+// fold common European scripts deterministically across platforms / locales.
+inline uint32_t NextUtf8CodePoint(std::string_view s, size_t &i) {
+    const unsigned char c = static_cast<unsigned char>(s[i]);
+    if (c < 0x80) {
+        ++i;
+        return c;
+    }
+    const int len = (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 0;
+    if (len > 0 && i + size_t(len) <= s.size()) {
+        uint32_t cp = c & ((1u << (7 - len)) - 1u);
+        bool ok = true;
+        for (int k = 1; k < len; ++k) {
+            const unsigned char b = static_cast<unsigned char>(s[i + size_t(k)]);
+            if ((b & 0xC0) != 0x80) {
+                ok = false;
+                break;
+            }
+            cp = (cp << 6) | (b & 0x3Fu);
+        }
+        if (ok) {
+            i += size_t(len);
+            return cp;
+        }
+    }
+    ++i;
+    return c;
+}
+inline uint32_t FoldCodePoint(uint32_t cp) {
+    if (cp >= 'A' && cp <= 'Z') return cp + 0x20u;
+    if ((cp >= 0xC0u && cp <= 0xD6u) || (cp >= 0xD8u && cp <= 0xDEu)) return cp + 0x20u; // Latin-1
+    if (cp >= 0x100u && cp <= 0x17Eu && (cp & 1u) == 0u) return cp + 1u;                 // Latin Extended-A
+    if (cp >= 0x391u && cp <= 0x3ABu && cp != 0x3A2u) return cp + 0x20u;                // Greek
+    if (cp >= 0x410u && cp <= 0x42Fu) return cp + 0x20u;                                // Cyrillic
+    return cp;
+}
+
+// Natural case-insensitive order ("Bank 2" < "Bank 10"): digits compare as
+// numbers (tie-broken by fewer leading zeroes), letters case-insensitively
+// (locale-independent UTF-8 folding). Shared across all platforms so browser
+// "NN:" bank numbers match MIDI Bank Select and learned prev/next identically
+// on macOS, iPad, Windows, and Linux.
+inline bool NaturalLess(std::string_view a, std::string_view b) {
+    size_t i = 0, j = 0;
+    while (i < a.size() && j < b.size()) {
+        const auto ua = static_cast<unsigned char>(a[i]), ub = static_cast<unsigned char>(b[j]);
+        if (ua >= '0' && ua <= '9' && ub >= '0' && ub <= '9') {
+            const size_t ai = i, bj = j;
+            while (i < a.size() && a[i] >= '0' && a[i] <= '9') ++i;
+            while (j < b.size() && b[j] >= '0' && b[j] <= '9') ++j;
+            size_t nzA = ai, nzB = bj;
+            while (nzA < i && a[nzA] == '0') ++nzA;
+            while (nzB < j && b[nzB] == '0') ++nzB;
+            const size_t la = i - nzA, lb = j - nzB;
+            if (la != lb) return la < lb;
+            for (size_t k = 0; k < la; ++k)
+                if (a[nzA + k] != b[nzB + k]) return a[nzA + k] < b[nzB + k];
+            if (i - ai != j - bj) return i - ai < j - bj;
+        } else {
+            const uint32_t ac = FoldCodePoint(NextUtf8CodePoint(a, i));
+            const uint32_t bc = FoldCodePoint(NextUtf8CodePoint(b, j));
+            if (ac != bc) return ac < bc;
+        }
+    }
+    return i == a.size() && j != b.size();
+}
+
+// Visible entries of a folder, in natural name order. Entries keep the
+// listing's file type, so is_directory() costs no stat (big libraries).
 inline std::vector<std::filesystem::directory_entry> FolderEntries(const std::filesystem::path &dir) {
     std::vector<std::pair<std::string, std::filesystem::directory_entry>> keyed;
     std::error_code ec;
     for (const auto &e : std::filesystem::directory_iterator(dir, ec)) {
         const std::string fn = e.path().filename().string();
-        if (!IsHiddenName(fn)) keyed.push_back({Lower(fn), e});
+        if (!IsHiddenName(fn)) keyed.push_back({fn, e});
     }
-    std::sort(keyed.begin(), keyed.end(), [](auto &a, auto &b) { return a.first < b.first; });
+    std::sort(keyed.begin(), keyed.end(), [](auto &a, auto &b) { return NaturalLess(a.first, b.first); });
     std::vector<std::filesystem::directory_entry> items;
     items.reserve(keyed.size());
     for (auto &k : keyed) items.push_back(std::move(k.second));
@@ -319,31 +386,116 @@ inline std::string SlotFileName(int slot) {
     return b;
 }
 
+// Single shared slot-assignment rule for both PatchLibrary (browser) and
+// ScanBankSlotFiles (MIDI): numbered .sy1 names take their slot, the rest fill
+// free slots in case-insensitive filename order.
+inline std::array<std::filesystem::directory_entry, kBankSlots>
+AssignSlotEntries(const std::vector<std::filesystem::directory_entry> &items) {
+    std::array<std::filesystem::directory_entry, kBankSlots> slots{};
+    std::vector<std::pair<std::string, std::filesystem::directory_entry>> files;
+    for (const auto &f : items) {
+        const std::string fn = f.path().filename().string();
+        if (IsSy1(fn)) files.push_back({fn, f});
+    }
+    std::sort(files.begin(), files.end(), [](auto &a, auto &b) { return Lower(a.first) < Lower(b.first); });
+    std::vector<bool> placed(files.size(), false);
+    for (size_t i = 0; i < files.size(); ++i) {
+        const int s = SlotFromFileName(files[i].first);
+        if (s >= 0 && slots[size_t(s)].path().empty()) slots[size_t(s)] = files[i].second, placed[i] = true;
+    }
+    size_t next = 0;
+    for (size_t i = 0; i < files.size(); ++i) {
+        if (placed[i]) continue;
+        while (next < size_t(kBankSlots) && !slots[next].path().empty()) ++next;
+        if (next >= size_t(kBankSlots)) break;
+        slots[next] = files[i].second;
+    }
+    return slots;
+}
+
+inline std::string BankRelative(const std::filesystem::path &root, const std::string &source) {
+    const std::string rel = std::filesystem::path(source).lexically_relative(root).generic_string();
+    return rel == "." ? std::string() : rel;
+}
+inline std::string BankAbsolute(const std::filesystem::path &root, const std::string &rel) {
+    return rel.empty() ? root.string() : (root / std::filesystem::path(rel).make_preferred()).string();
+}
+
+// Single shared folder walk for both PatchLibrary::Scan (browser) and
+// ScanBankDirs (MIDI). `visitor(dir, name, token, items, isFactory)` returns
+// false to stop early; an optional `stop` flag cancels cooperatively between
+// folders so worker shutdown never blocks on a large library.
+template <class Visitor>
+inline void WalkBankFolders(const std::filesystem::path &root, const std::filesystem::path &factory, Visitor &&visitor,
+                            const std::atomic<bool> *stop = nullptr) {
+    const auto cancelled = [&] { return stop && stop->load(std::memory_order_acquire); };
+    std::error_code ec;
+    if (!cancelled() && !factory.empty() && std::filesystem::is_directory(factory, ec)) {
+        const auto items = FolderEntries(factory);
+        if (!visitor(factory, std::string(kFactoryBankName), std::string(kFactoryProgramBank), items, true)) return;
+    }
+    if (cancelled() || root.empty() || !std::filesystem::is_directory(root, ec)) return;
+    const auto walk = [&](auto &&self, const std::filesystem::path &dir,
+                          const std::vector<std::filesystem::directory_entry> &items, const std::string &prefix,
+                          bool isRoot) -> bool {
+        if (cancelled()) return false;
+        std::error_code lec;
+        if (isRoot && std::any_of(items.begin(), items.end(), [](auto &e) { return IsSy1(e.path().filename().string()); })) {
+            if (!visitor(dir, dir.filename().string(), BankRelative(root, dir.string()), items, false)) return false;
+        }
+        for (const auto &e : items) {
+            if (cancelled()) return false;
+            if (!e.is_directory(lec)) continue;
+            const std::string fn = e.path().filename().string();
+            const auto children = FolderEntries(e.path());
+            bool hasSy1 = false, hasDir = false;
+            for (const auto &c : children) {
+                hasSy1 |= IsSy1(c.path().filename().string());
+                hasDir |= c.is_directory(lec);
+            }
+            if (hasSy1 || !hasDir) {
+                if (!visitor(e.path(), prefix + fn, BankRelative(root, e.path().string()), children, false)) return false;
+            }
+            if (hasDir && !self(self, e.path(), children, prefix + fn + kBankPathSeparator, false)) return false;
+        }
+        return true;
+    };
+    walk(walk, root, FolderEntries(root), "", true);
+}
+
 class PatchLibrary {
 public:
     // `factory` = the read-only factory bank folder ("" / missing = none),
     // listed first.
     void Scan(const std::filesystem::path &root, const std::filesystem::path &factory = {}) {
         banks_.clear();
-        stopAtPatch_ = found_ = false;
-        AddFactory(factory);
-        ScanFolder(root, "", true);
+        WalkBankFolders(root, factory, [&](const std::filesystem::path &dir, const std::string &name,
+                                           const std::string & /*token*/,
+                                           const std::vector<std::filesystem::directory_entry> &items, bool isFactory) {
+            AddFolderBank(dir, name, items);
+            if (isFactory) banks_.back().readOnly = true;
+            return true;
+        });
     }
     // Like Scan, but stops after the first bank holding a patch (the banks
     // before it are the same as Scan's, so its index is Scan's too).
     void ScanToFirstPatch(const std::filesystem::path &root, const std::filesystem::path &factory = {}) {
         banks_.clear();
-        stopAtPatch_ = true, found_ = false;
-        AddFactory(factory);
-        if (!found_) ScanFolder(root, "", true);
+        WalkBankFolders(root, factory, [&](const std::filesystem::path &dir, const std::string &name,
+                                           const std::string & /*token*/,
+                                           const std::vector<std::filesystem::directory_entry> &items, bool isFactory) {
+            AddFolderBank(dir, name, items);
+            if (isFactory) banks_.back().readOnly = true;
+            return banks_.back().Count() == 0;
+        });
     }
 
     // One bank folder alone (its own .sy1 files, slots as Scan assigns them).
     void ScanBank(const std::filesystem::path &dir) {
         banks_.clear();
-        stopAtPatch_ = found_ = false;
         std::error_code ec;
-        if (!dir.empty() && std::filesystem::is_directory(dir, ec)) AddFolderBank(dir, dir.filename().string(), FolderEntries(dir));
+        if (!dir.empty() && std::filesystem::is_directory(dir, ec))
+            AddFolderBank(dir, dir.filename().string(), FolderEntries(dir));
     }
 
     const std::vector<PatchBank> &Banks() const { return banks_; }
@@ -414,75 +566,22 @@ public:
     }
 
 private:
-    // Numbered names take their slot, the rest fill free slots in name order.
-    static void AssignSlots(PatchBank &bank, std::vector<std::pair<std::string, PatchRef>> files) {
-        std::sort(files.begin(), files.end(), [](auto &a, auto &b) { return Lower(a.first) < Lower(b.first); });
-        std::vector<bool> placed(files.size(), false);
-        for (size_t i = 0; i < files.size(); ++i) {
-            const int s = SlotFromFileName(files[i].first);
-            if (s >= 0 && bank.slots[size_t(s)].Empty()) bank.slots[size_t(s)] = files[i].second, placed[i] = true;
-        }
-        size_t next = 0;
-        for (size_t i = 0; i < files.size(); ++i) {
-            if (placed[i]) continue;
-            while (next < size_t(kBankSlots) && !bank.slots[next].Empty()) ++next;
-            if (next >= size_t(kBankSlots)) break;
-            bank.slots[next] = files[i].second;
-        }
-    }
-
-    void AddFactory(const std::filesystem::path &factory) {
-        std::error_code ec;
-        if (factory.empty() || !std::filesystem::is_directory(factory, ec)) return;
-        AddFolderBank(factory, kFactoryBankName, FolderEntries(factory));
-        banks_.back().readOnly = true;
-    }
-
-    // `isRoot`: loose .sy1 files directly in the root form a bank named
-    // after it.
-    void ScanFolder(const std::filesystem::path &dir, const std::string &prefix, bool isRoot) {
-        std::error_code ec;
-        if (std::filesystem::is_directory(dir, ec)) ScanEntries(dir, FolderEntries(dir), prefix, isRoot);
-    }
-    // Every folder is listed once (its entries serve the bank and the walk).
-    void ScanEntries(const std::filesystem::path &dir, const std::vector<std::filesystem::directory_entry> &items,
-                     const std::string &prefix, bool isRoot) {
-        std::error_code ec;
-        if (isRoot && std::any_of(items.begin(), items.end(), [](auto &e) { return IsSy1(e.path().filename().string()); }))
-            AddFolderBank(dir, dir.filename().string(), items);
-        for (const auto &e : items) {
-            if (found_) return;
-            if (!e.is_directory(ec)) continue;
-            const std::string fn = e.path().filename().string();
-            const auto children = FolderEntries(e.path());
-            bool hasSy1 = false, hasDir = false;
-            for (const auto &c : children) {
-                hasSy1 |= IsSy1(c.path().filename().string());
-                hasDir |= c.is_directory(ec);
-            }
-            if (hasSy1 || !hasDir) AddFolderBank(e.path(), prefix + fn, children);
-            if (hasDir) ScanEntries(e.path(), children, prefix + fn + kBankPathSeparator, false);
-        }
-    }
-
     void AddFolderBank(const std::filesystem::path &dir, const std::string &name,
                        const std::vector<std::filesystem::directory_entry> &items) {
         PatchBank bank;
         bank.name = name;
         bank.source = dir.string();
-        std::vector<std::pair<std::string, PatchRef>> files;
-        for (const auto &f : items) {
-            const std::string fn = f.path().filename().string();
+        const auto assigned = AssignSlotEntries(items);
+        for (size_t s = 0; s < size_t(kBankSlots); ++s) {
+            if (assigned[s].path().empty()) continue;
             std::string patchName;
-            if (IsSy1(fn) && PatchNameCache::Shared().Name(f, patchName)) files.push_back({fn, {patchName, f.path().string()}});
+            PatchNameCache::Shared().Name(assigned[s], patchName);
+            bank.slots[s] = {patchName, assigned[s].path().string()};
         }
-        AssignSlots(bank, std::move(files));
         banks_.push_back(std::move(bank));
-        found_ = stopAtPatch_ && banks_.back().Count() > 0;
     }
 
     std::vector<PatchBank> banks_;
-    bool stopAtPatch_ = false, found_ = false;
 };
 
 // A program of the library: its bank folder RELATIVE to the library root
@@ -493,13 +592,6 @@ struct LibraryProgram {
     bool operator==(const LibraryProgram &) const = default;
 };
 
-inline std::string BankRelative(const std::filesystem::path &root, const std::string &source) {
-    const std::string rel = std::filesystem::path(source).lexically_relative(root).generic_string();
-    return rel == "." ? std::string() : rel;
-}
-inline std::string BankAbsolute(const std::filesystem::path &root, const std::string &rel) {
-    return rel.empty() ? root.string() : (root / std::filesystem::path(rel).make_preferred()).string();
-}
 // LibraryProgram::bank of a bank of `lib` (scanned from `root`), and back
 // (-1 = not in the library).
 inline std::string ProgramBank(const PatchLibrary &lib, const std::filesystem::path &root, size_t bank) {
@@ -511,6 +603,38 @@ inline int FindProgramBank(const PatchLibrary &lib, const std::filesystem::path 
     for (size_t i = 0; i < lib.Banks().size(); ++i)
         if (lib.Banks()[i].readOnly) return int(i);
     return -1;
+}
+
+// Lightweight folder-only bank index (shares WalkBankFolders with
+// PatchLibrary::Scan, without opening or stat'ing any .sy1 file).
+struct BankDirEntry {
+    std::filesystem::path dir;
+    std::string token; // LibraryProgram::bank token (kFactoryProgramBank or relative path)
+};
+
+inline std::vector<BankDirEntry> ScanBankDirs(const std::filesystem::path &root,
+                                              const std::filesystem::path &factory = {},
+                                              const std::atomic<bool> *stop = nullptr) {
+    std::vector<BankDirEntry> out;
+    WalkBankFolders(
+        root, factory,
+        [&](const std::filesystem::path &dir, const std::string & /*name*/, const std::string &token,
+            const std::vector<std::filesystem::directory_entry> & /*items*/, bool /*isFactory*/) {
+            out.push_back({dir, token});
+            return true;
+        },
+        stop);
+    return out;
+}
+
+// Slot file paths of a single bank folder (shares AssignSlotEntries with
+// PatchLibrary::AddFolderBank, without opening any .sy1 file).
+inline std::array<std::string, kBankSlots> ScanBankSlotFiles(const std::filesystem::path &dir) {
+    std::array<std::string, kBankSlots> slots{};
+    const auto assigned = AssignSlotEntries(FolderEntries(dir));
+    for (size_t s = 0; s < size_t(kBankSlots); ++s)
+        if (!assigned[s].path().empty()) slots[s] = assigned[s].path().string();
+    return slots;
 }
 
 // What a fresh instance plays (Synth1: program 001 of the first bank): the

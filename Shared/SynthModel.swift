@@ -509,8 +509,8 @@ final class SynthModel: ObservableObject {
     /// A CC arrived (any channel): assign it to the armed control while
     /// learn mode is on; re-learning replaces the previous CC.
     private func incomingCC(_ cc: Int) {
-        // CC 1..119 = s2::IsLearnableCC (120..127: channel mode messages, e.g. a host's All Notes Off on stop)
-        guard learnActive, let id = learnSelection, (1...119).contains(cc), learnTable[id] != cc else { return }
+        // s2::IsLearnableCC: CC 1..119 except CC 32 (Bank Select LSB); CC 0 is Bank Select MSB, 120..127 are channel mode.
+        guard learnActive, let id = learnSelection, (1...119).contains(cc), cc != 32, learnTable[id] != cc else { return }
         host.setMidiCC(id, cc)
         learnTable[id] = cc
         flash("MIDI LEARN: \(host.name(id)) = CC \(cc)")
@@ -694,7 +694,7 @@ final class SynthModel: ObservableObject {
         currentProgram = slot
         loadedBankID = banks[bank].id
         poll()
-        flash(String(format: "written to %02d:%@ %03d", bank, banks[bank].leafName, slot + 1))
+        flash(String(format: "written to %02d:%@ %03d", bank + 1, banks[bank].leafName, slot + 1))
         return true
     }
 
@@ -788,7 +788,7 @@ final class SynthModel: ObservableObject {
     /// shown, the loaded program stays.
     func copyPatch(bank: Int, slot: Int, to: Int) {
         guard bank < banks.count, to < banks.count else { return }
-        let target = String(format: "%02d:%@", to, banks[to].leafName)
+        let target = String(format: "%02d:%@", to + 1, banks[to].leafName)
         let s = host.copyPatch(bank: bank, slot: slot, to: to)
         loadLibrary()
         switch s {

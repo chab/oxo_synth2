@@ -44,11 +44,11 @@ inline constexpr bool IsLearnableAction(int id) { return id == kPrevPatchLearnId
 // Every MIDI-learnable target (host parameters and actions).
 inline constexpr bool IsLearnable(int id) { return IsLearnableValue(id) || IsLearnableAction(id); }
 
-// CC 1..119. 120..127 are channel mode messages (All Sound Off, Reset All
-// Controllers, All Notes Off...) that hosts send by themselves on stop /
-// panic / loop jumps: learned, the armed control took the transport's
-// All Notes Off (CC 123) when Live stopped.
-inline constexpr bool IsLearnableCC(int cc) { return cc >= 1 && cc <= 119; }
+// CC 1..119 except CC 32 (Bank Select LSB; CC 0 is Bank Select MSB). 120..127
+// are channel mode messages (All Sound Off, Reset All Controllers, All Notes
+// Off...) that hosts send by themselves on stop / panic / loop jumps: learned,
+// the armed control took the transport's All Notes Off (CC 123) when Live stopped.
+inline constexpr bool IsLearnableCC(int cc) { return cc >= 1 && cc <= 119 && cc != 32; }
 
 // 128-bit mask of CCs currently assigned to at least one learn target, so the
 // audio thread skips the 102-target scan on unlearned CCs.

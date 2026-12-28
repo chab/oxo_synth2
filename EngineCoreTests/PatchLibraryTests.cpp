@@ -632,3 +632,29 @@ OXO_TEST(CopyPatchFillsFirstFreeSlot) {
     OXO_EXPECT_EQ(m.Library().Banks()[size_t(src)].slots[6].name, std::string("Lead"));
     fs::remove_all(base);
 }
+
+// Banks sort naturally ("Bank 2" before "Bank 10", case-insensitive) inside
+// PatchLibrary::Scan so browser NN: numbers match MIDI Bank Select everywhere.
+OXO_TEST(BanksSortInNaturalOrder) {
+    OXO_EXPECT(NaturalLess("Bank 2", "Bank 10"));
+    OXO_EXPECT(!NaturalLess("Bank 10", "Bank 2"));
+    OXO_EXPECT(NaturalLess("bank 1", "Bank 02"));
+    OXO_EXPECT(NaturalLess("Bank 1", "Bank 01")); // fewer leading zeroes first
+    OXO_EXPECT(NaturalLess("Écho 2", "écho 10")); // UTF-8 non-ASCII case folding
+    OXO_EXPECT(!NaturalLess("écho 10", "Écho 2"));
+    const fs::path root = FreshDir("oxo_s2_natural_order");
+    for (const char *b : {"Bank 10", "Bank 2", "Bank 1", "bank 20"}) {
+        fs::create_directories(root / b);
+        WriteFile(root / b / "001.sy1", "P\nver=112\n");
+    }
+    PatchLibrary lib;
+    lib.Scan(root);
+    OXO_EXPECT_EQ(lib.Banks().size(), size_t(4));
+    if (lib.Banks().size() == 4) {
+        OXO_EXPECT_EQ(lib.Banks()[0].name, std::string("Bank 1"));
+        OXO_EXPECT_EQ(lib.Banks()[1].name, std::string("Bank 2"));
+        OXO_EXPECT_EQ(lib.Banks()[2].name, std::string("Bank 10"));
+        OXO_EXPECT_EQ(lib.Banks()[3].name, std::string("bank 20"));
+    }
+    fs::remove_all(root);
+}

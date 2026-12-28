@@ -157,6 +157,17 @@ int main() {
         expect(Synth2GetParam(inst, 99) == 100, "learned CC drives master volume");
         h.setMidiCC(h.ctx, 99, 0);
         h.setValue(h.ctx, 99, 64);
+        // Helper: pump render blocks until the on-demand background loader delivers.
+        const auto waitProgram = [&](int32_t wantBank, int32_t wantSlot) {
+            for (int i = 0; i < 300; ++i) {
+                h.loadedProgram(h.ctx, &pb, &ps);
+                if (pb == wantBank && ps == wantSlot) return true;
+                usleep(2000);
+                Synth2Render(inst, 512, abl, nullptr, 0, 120, 0, 0);
+            }
+            h.loadedProgram(h.ctx, &pb, &ps);
+            return pb == wantBank && ps == wantSlot;
+        };
         // Learned next/prev patch actions work even with Program change OFF, rising edge only
         expect(h.programChange(h.ctx) == 0, "program change still off");
         h.setMidiCC(h.ctx, 100, 20);
@@ -166,15 +177,158 @@ int main() {
         nav[1].MIDI = {&nav[2], 1, AURenderEventMIDI, 0, 3, 0, {0xB0, 21, 100}}; // held >=64 -> ignored
         nav[2].MIDI = {nullptr, 2, AURenderEventMIDI, 0, 3, 0, {0xB0, 21, 0}};   // release <64 -> re-arms
         Synth2Render(inst, 512, abl, nav, 0, 120, 0, 0);
-        h.loadedProgram(h.ctx, &pb, &ps);
-        expect(pb == secondBank && ps == 2 && Synth2GetParam(inst, 19) == 42 &&
+        expect(waitProgram(secondBank, 2) && Synth2GetParam(inst, 19) == 42 &&
                    std::strcmp(h.patchName(h.ctx), "ZPatch") == 0, "learned next patch steps across banks on rising edge");
         AURenderEvent prevEv{};
         prevEv.MIDI = {nullptr, 0, AURenderEventMIDI, 0, 3, 0, {0xB0, 20, 64}};
         Synth2Render(inst, 512, abl, &prevEv, 0, 120, 0, 0);
-        h.loadedProgram(h.ctx, &pb, &ps);
-        expect(pb == 0 && ps == 0 && std::strcmp(h.patchName(h.ctx), "Written") == 0, "learned prev patch returns across banks");
+        expect(waitProgram(0, 0) && std::strcmp(h.patchName(h.ctx), "Written") == 0, "learned prev patch returns across banks");
         h.setMidiCC(h.ctx, 100, 0);
+        h.setMidiCC(h.ctx, 101, 0);
+        // MIDI 1.0 Bank Select: CC 0 / CC 32 are never learnable and never bump lastCC;
+        // Bank Select alone must NOT change the active program; following Program Change switches.
+        const int32_t prevCcToken = h.lastCC(h.ctx);
+        h.setMidiCC(h.ctx, 99, 32);
+        expect(h.midiCC(h.ctx, 99) == 0, "CC 32 refused for MIDI learn");
+        AURenderEvent bsPair[2]{};
+        bsPair[0].MIDI = {&bsPair[1], 0, AURenderEventMIDI, 0, 3, 0, {0xB0, 0, 0}};
+        bsPair[1].MIDI = {nullptr, 1, AURenderEventMIDI, 0, 3, 0, {0xB0, 32, uint8_t(secondBank)}};
+        Synth2Render(inst, 512, abl, bsPair, 0, 120, 0, 0);
+        expect(h.lastCC(h.ctx) == prevCcToken, "Bank Select CCs do not bump learn lastCC");
+        h.setProgramChange(h.ctx, 1);
+        Synth2Render(inst, 512, abl, bsPair, 0, 120, 0, 0);
+        usleep(30000); // give worker time to preload ZBank (~51 KB)
+        Synth2Render(inst, 512, abl, nullptr, 0, 120, 0, 0);
+        h.loadedProgram(h.ctx, &pb, &ps);
+        expect(pb == 0 && ps == 0 && std::strcmp(h.patchName(h.ctx), "Written") == 0,
+               "Bank Select alone does not change active program");
+        // Preloaded fast path: Program Change switches in ONE single render block (sample-accurate)
+        AURenderEvent pcOnly{};
+        pcOnly.MIDI = {nullptr, 0, AURenderEventMIDI, 0, 2, 0, {0xC0, 2, 0}};
+        Synth2Render(inst, 512, abl, &pcOnly, 0, 120, 0, 0);
+        h.loadedProgram(h.ctx, &pb, &ps);
+        expect(pb == secondBank && ps == 2 && Synth2GetParam(inst, 19) == 42 &&
+                   std::strcmp(h.patchName(h.ctx), "ZPatch") == 0, "Program Change applies preloaded Bank Select in 1 block");
+        // Subsequent singular Program Change stays in the selected bank (MIDI 1.0 spec)
+        expect(h.writeLibraryPatch(h.ctx, secondBank, 4, "ZPatch2") == 1, "write ZPatch2 to bank 1 slot 4");
+        // Same-tick Bank Select + PC targeting the ALREADY-CURRENT bank (even
+        // right after a write/rescan invalidated libLoader_'s preloaded bank):
+        // must switch sample-accurately in ONE render block directly from `programs_`.
+        AURenderEvent curBankSeq[3]{};
+        curBankSeq[0].MIDI = {&curBankSeq[1], 0, AURenderEventMIDI, 0, 3, 0, {0xB0, 0, 0}};
+        curBankSeq[1].MIDI = {&curBankSeq[2], 0, AURenderEventMIDI, 0, 3, 0, {0xB0, 32, uint8_t(secondBank)}};
+        curBankSeq[2].MIDI = {nullptr, 0, AURenderEventMIDI, 0, 2, 0, {0xC0, 2, 0}};
+        Synth2Render(inst, 512, abl, curBankSeq, 0, 120, 0, 0);
+        h.loadedProgram(h.ctx, &pb, &ps);
+        expect(pb == secondBank && ps == 2 && std::strcmp(h.patchName(h.ctx), "ZPatch") == 0,
+               "same-tick Bank Select + PC on current bank switches in 1 block from programs_");
+        pcOnly.MIDI.data[1] = 4;
+        Synth2Render(inst, 512, abl, &pcOnly, 0, 120, 0, 0);
+        h.loadedProgram(h.ctx, &pb, &ps);
+        expect(pb == secondBank && ps == 4 && std::strcmp(h.patchName(h.ctx), "ZPatch2") == 0,
+               "singular Program Change stays in Bank-Selected bank (1 block)");
+        // Out-of-range bank + PC leaves current program untouched (no fallback to old bank)
+        bsPair[1].MIDI.data[2] = 99;
+        AURenderEvent badSeq[3]{};
+        badSeq[0] = bsPair[0];
+        badSeq[1] = bsPair[1];
+        badSeq[1].MIDI.next = &badSeq[2];
+        badSeq[2].MIDI = {nullptr, 2, AURenderEventMIDI, 0, 2, 0, {0xC0, 0, 0}};
+        Synth2Render(inst, 512, abl, badSeq, 0, 120, 0, 0);
+        usleep(30000);
+        Synth2Render(inst, 512, abl, nullptr, 0, 120, 0, 0);
+        h.loadedProgram(h.ctx, &pb, &ps);
+        expect(pb == secondBank && ps == 4, "out-of-range Bank Select + PC does not fall back");
+        // MIDI 2.0 UMP Program Change with Bank Valid flag (bank 0, program 0)
+        MIDIEventList bsUmpList{};
+        MIDIEventPacket *bp = MIDIEventListInit(&bsUmpList, kMIDIProtocol_2_0);
+        UInt32 bsWords[2] = {0x40C00001, 0x00000000}; // option bit 0 = Bank Valid, bank 0/0, program 0
+        MIDIEventListAdd(&bsUmpList, sizeof bsUmpList, bp, 0, 2, bsWords);
+        AURenderEvent bsUmp{};
+        bsUmp.MIDIEventsList.eventType = AURenderEventMIDIEventList;
+        bsUmp.MIDIEventsList.eventList = bsUmpList;
+        Synth2Render(inst, 512, abl, &bsUmp, 0, 120, 0, 0);
+        expect(waitProgram(0, 0) && std::strcmp(h.patchName(h.ctx), "Written") == 0, "MIDI 2.0 Bank Valid Program Change");
+        // Single-block race test: learned next (cross-bank, resets bankSelect_)
+        // followed immediately by standalone PC (same-bank slot 0) before UI polls.
+        // audioSwitchGen_ cancels the stale async step so the later standalone PC wins.
+        h.setMidiCC(h.ctx, 101, 21);
+        AURenderEvent raceSeq[2]{};
+        raceSeq[0].MIDI = {&raceSeq[1], 1, AURenderEventMIDI, 0, 3, 0, {0xB0, 21, 127}}; // next -> ZBank slot 2 (async)
+        raceSeq[1].MIDI = {nullptr, 2, AURenderEventMIDI, 0, 2, 0, {0xC0, 0, 0}};        // standalone PC -> bank 0 slot 0 (sync)
+        Synth2Render(inst, 512, abl, raceSeq, 0, 120, 0, 0);
+        usleep(30000);
+        Synth2Render(inst, 512, abl, nullptr, 0, 120, 0, 0);
+        h.loadedProgram(h.ctx, &pb, &ps);
+        expect(pb == 0 && ps == 0 && std::strcmp(h.patchName(h.ctx), "Written") == 0,
+               "unified token + generation cancels stale async step when standalone PC follows");
+        h.setMidiCC(h.ctx, 101, 0);
+        h.setProgramChange(h.ctx, 0);
+        // Headless test (UI never opened / never scanned, Program change OFF):
+        // learned next/prev still navigate from a restored session patch!
+        expect(h.loadLibraryPatch(h.ctx, secondBank, 2) == 1, "load ZPatch before saving headless session");
+        const int32_t hsz = Synth2EncodeState(inst, nullptr, 0);
+        std::vector<uint8_t> hblob(hsz);
+        Synth2EncodeState(inst, hblob.data(), hsz);
+        h.setMidiCC(h.ctx, 101, 21); // persisted in midi_mappings.json while Program change is OFF
+        void *headless = Synth2Create("/tmp/oxo_s2_ios_harness_lib", nullptr, nullptr);
+        Synth2Prepare(headless, 48000, 512);
+        expect(Synth2RestoreState(headless, hblob.data(), hsz) == 1, "headless restore ZPatch");
+        usleep(30000); // let worker seed programPosition_ from restored session
+        AURenderEvent hNext{};
+        hNext.MIDI = {nullptr, 0, AURenderEventMIDI, 0, 3, 0, {0xB0, 21, 127}}; // ZPatch (slot 2) -> ZPatch2 (slot 4)
+        Synth2Render(headless, 512, abl, &hNext, 0, 120, 0, 0);
+        bool headlessStepped = false;
+        for (int i = 0; i < 200; ++i) {
+            usleep(2000);
+            Synth2Render(headless, 512, abl, nullptr, 0, 120, 0, 0);
+            if (Synth2GetParam(headless, 19) == 42) {
+                // EncodeState calls PollProgramChange() -> AdoptLibraryProgram()
+                // while the UI has NEVER scanned (revision must stay 0 — no
+                // synchronous full-library EnsureScanned on the host UI thread).
+                expect(Synth2EncodeState(headless, nullptr, 0) > 0, "headless encode after nav");
+                OxoSynth2Hooks hh = Synth2MakeHooks(headless);
+                expect(hh.libraryRevision(hh.ctx) == 0, "AdoptLibraryProgram did not trigger full UI scan");
+                expect(std::strcmp(hh.patchName(hh.ctx), "ZPatch2") == 0, "headless patchName updated without full scan");
+                int32_t hb = -1, hs = -1;
+                hh.loadedProgram(hh.ctx, &hb, &hs);
+                if (hb == secondBank && hs == 4) {
+                    headlessStepped = true;
+                    break;
+                }
+            }
+        }
+        expect(headlessStepped, "headless learned next steps from restored patch with Program change OFF");
+        Synth2Destroy(headless);
+        // Headless restore with Program change ON on a brand-new uncached root
+        // (BankTokenCache misses during RestoreState so bankIndex == -1): once
+        // OnDirsReady resolves the bank token, same-tick Bank Select + PC on
+        // the current bank must switch in ONE single render block from programs_.
+        {
+            const std::filesystem::path coldRoot = "/tmp/oxo_s2_ios_harness_cold";
+            std::error_code ec;
+            std::filesystem::remove_all(coldRoot, ec);
+            std::filesystem::create_directories(coldRoot / "ABank");
+            std::filesystem::create_directories(coldRoot / "ZBank");
+            std::ofstream(coldRoot / "ABank" / "001.sy1") << "A1\nver=112\n19,10\n";
+            std::ofstream(coldRoot / "ZBank" / "003.sy1") << "ZPatch\nver=112\n19,20\n";
+            std::ofstream(coldRoot / "ZBank" / "005.sy1") << "ZPatch2\nver=112\n19,73\n";
+            h.setProgramChange(h.ctx, 1);
+            void *cold = Synth2Create(coldRoot.c_str(), nullptr, nullptr);
+            Synth2Prepare(cold, 48000, 512);
+            expect(Synth2RestoreState(cold, hblob.data(), hsz) == 1, "cold headless restore ZBank");
+            usleep(40000); // let worker finish ScanBankDirs -> OnDirsReady resolves resolvedProgramsBank_
+            AURenderEvent coldSeq[3]{};
+            coldSeq[0].MIDI = {&coldSeq[1], 0, AURenderEventMIDI, 0, 3, 0, {0xB0, 0, 0}};
+            coldSeq[1].MIDI = {&coldSeq[2], 0, AURenderEventMIDI, 0, 3, 0, {0xB0, 32, 1}}; // ZBank = index 1
+            coldSeq[2].MIDI = {nullptr, 0, AURenderEventMIDI, 0, 2, 0, {0xC0, 4, 0}};     // slot 4 = 005.sy1 (cutoff 73)
+            Synth2Render(cold, 512, abl, coldSeq, 0, 120, 0, 0);
+            expect(Synth2GetParam(cold, 19) == 73,
+                   "headless cold restore + Bank Select + PC on current bank switches in 1 block");
+            Synth2Destroy(cold);
+            std::filesystem::remove_all(coldRoot, ec);
+            h.setProgramChange(h.ctx, 0);
+        }
         h.setMidiCC(h.ctx, 101, 0);
         expect(h.deleteBank(h.ctx, secondBank) == 1, "delete ZBank");
         expect(h.loadLibraryPatch(h.ctx, 0, 0) == 1, "reload Written");
