@@ -147,6 +147,8 @@ private:
     int displayBankNumber(int bank) const;
     int bankRowOf(int bank) const;       // its row in the bank list, -1 = not listed
     void scrollBankIntoView(int bank);
+    void scrollSlotIntoView(int bank, int slot);
+    void syncProgram();
     int bankBySource(const std::string& source) const; // -1 = none
     int bankNow(const std::string& source); // the same, after adopting a newer scan
     void adoptLibrary();

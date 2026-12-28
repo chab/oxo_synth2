@@ -353,6 +353,10 @@ void DesktopEditor::attachedToParent() {
     // scan has produced a usable revision (large libraries took ~1 min).
     const int revision=hooks_.libraryRevision ? hooks_.libraryRevision(hooks_.ctx) : 0;
     if(revision>0) { knownRevision_=revision; refreshBanks(); }
+    if(hooks_.patchSerial) {
+        const int serial=hooks_.patchSerial(hooks_.ctx);
+        if(serial!=knownSerial_) { knownSerial_=serial; syncTheme(); syncProgram(); }
+    }
     // As the Mac editor: rescan in the background on every open, so banks
     // changed in Explorer (or zips dropped in) show up by themselves; the
     // saved index keeps the list usable meanwhile, the poll swaps it in.
@@ -1150,12 +1154,15 @@ void DesktopEditor::drawDynamic(Graphics& g) {
     if(midiLearn_ && !browser_) drawLearn(g);
     for(const int id:{3,4,5,6})
         if(hoveredChrome_==id) drawChrome(g,id,true);
-    if(visible(kLcdRect)) {
+    if(visible(kLcdRect) || (browser_ && visible(kBrowserRect))) {
         int loadedBank=-1,loadedSlot=-1;
         if(knownRevision_>0 && hooks_.loadedProgram)
             hooks_.loadedProgram(hooks_.ctx,&loadedBank,&loadedSlot);
         loadedBankForPaint_=loadedBank;
         loadedSlotForPaint_=loadedSlot;
+    }
+    if(visible(kLcdRect)) {
+        const int loadedBank=loadedBankForPaint_,loadedSlot=loadedSlotForPaint_;
         const int prefix=(loadedSlot>=0 ? loadedSlot+1 : 0);
         wchar_t formattedNumber[16];
         if(prefix) std::swprintf(formattedNumber,16,L"%03d: ",prefix);
@@ -1265,6 +1272,7 @@ void DesktopEditor::refreshBanks() {
         selectedBank_=bankBySource(previousSelection);
         if(selectedBank_<0) selectedSlot_=-1;
     }
+    const bool hadBank=selectedBank_>=0;
     // PatchLibrary::Scan already sorts banks canonically with s2::NaturalLess
     // (factory first), so keeping hook order ensures NN: matches MIDI Bank Select.
     bankOrder_.resize(banks_.size());
@@ -1293,6 +1301,10 @@ void DesktopEditor::refreshBanks() {
         auto it=std::find(slots.begin(),slots.end(),"");
         selectedSlot_=it==slots.end()?0:int(it-slots.begin());
     }
+    if(!hadBank && selectedBank_>=0) {
+        scrollBankIntoView(selectedBank_);
+        scrollSlotIntoView(selectedBank_,selectedSlot_);
+    }
     bankScroll_=std::clamp(bankScroll_,0,std::max(0,bankRowCount()-20));
     repaint();
 }
@@ -1314,7 +1326,36 @@ int DesktopEditor::bankRowOf(int bank) const {
 }
 void DesktopEditor::scrollBankIntoView(int bank) {
     const int row=bankRowOf(bank);
-    if(row>=0 && (row<bankScroll_ || row>=bankScroll_+20)) bankScroll_=std::max(0,row-19);
+    if(row<0) return;
+    const int prev=bankScroll_;
+    if(row<bankScroll_) bankScroll_=row;
+    else if(row>=bankScroll_+20) bankScroll_=row-19;
+    bankScroll_=std::clamp(bankScroll_,0,std::max(0,bankRowCount()-20));
+    if(bankScroll_!=prev) resetBankTip();
+}
+void DesktopEditor::scrollSlotIntoView(int bank,int slot) {
+    if(bank<0 || bank>=int(banks_.size()) || slot<0) return;
+    const int count=int(banks_[size_t(bank)].slots.size());
+    if(slot>=count) return;
+    const int rows=std::max(1,(count+3)/4), row=slot%rows;
+    if(row<slotScroll_) slotScroll_=row;
+    else if(row>=slotScroll_+20) slotScroll_=row-19;
+    slotScroll_=std::clamp(slotScroll_,0,std::max(0,rows-20));
+}
+void DesktopEditor::syncProgram() {
+    if(knownRevision_<=0 || writing_ || !hooks_.loadedProgram) return;
+    int loadedBank=-1,loadedSlot=-1;
+    hooks_.loadedProgram(hooks_.ctx,&loadedBank,&loadedSlot);
+    if(loadedBank>=0 && loadedBank<int(banks_.size()) && loadedSlot>=0) {
+        const bool bankChanged=loadedBank!=selectedBank_;
+        if(bankChanged) slotScroll_=0;
+        selectedBank_=loadedBank;
+        selectedSlot_=loadedSlot;
+        if(bankChanged) scrollBankIntoView(loadedBank);
+        scrollSlotIntoView(loadedBank,loadedSlot);
+    } else {
+        selectedSlot_=-1;
+    }
 }
 int DesktopEditor::bankBySource(const std::string& source) const {
     for(size_t i=0;i<banks_.size();i++) if(banks_[i].source==source) return int(i);
@@ -1351,6 +1392,7 @@ void DesktopEditor::openBrowser(bool writing) {
     if(hooks_.startLibraryScan) hooks_.startLibraryScan(hooks_.ctx);
     refreshBanks();
     scrollBankIntoView(selectedBank_); // as the list's scrollTo(currentBank)
+    scrollSlotIntoView(selectedBank_,selectedSlot_);
     updateEditControl();
     takeKeyFocus();
     repaint();
@@ -1720,8 +1762,7 @@ void DesktopEditor::loadSlot(int bank,int slot) {
     if(bank!=selectedBank_) slotScroll_=0;
     selectedBank_=bank;selectedSlot_=slot;
     scrollBankIntoView(bank);
-    const int rows=std::max(1,(int(banks_[size_t(bank)].slots.size())+3)/4), row=slot%rows;
-    if(row<slotScroll_) slotScroll_=row; else if(row>=slotScroll_+20) slotScroll_=row-19;
+    scrollSlotIntoView(bank,slot);
     repaint();
 }
 
@@ -2431,18 +2472,18 @@ void DesktopEditor::tick() {
         invalidate(bankTipRect());
     }
     bool dirty=false;
-    if(hooks_.patchSerial) {
-        const int serial=hooks_.patchSerial(hooks_.ctx);
-        if(serial!=knownSerial_) {
-            knownSerial_=serial;syncTheme();dirty=true;
-        }
-    }
     // Poll even with the browser closed: the first full scan must finish
     // asynchronously, without any synchronous EnsureScanned() on startup.
     if(hooks_.libraryRevision) {
         const int revision=hooks_.libraryRevision(hooks_.ctx);
         if(revision!=knownRevision_) {
             knownRevision_=revision;refreshBanks();dirty=true;
+        }
+    }
+    if(hooks_.patchSerial) {
+        const int serial=hooks_.patchSerial(hooks_.ctx);
+        if(serial!=knownSerial_) {
+            knownSerial_=serial;syncTheme();syncProgram();dirty=true;
         }
     }
     // SynthModel.incomingCC: every new CC is consumed (none learned while
